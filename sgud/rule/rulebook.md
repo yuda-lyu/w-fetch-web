@@ -17,9 +17,27 @@
 | `routeByUrl` 之 pattern 組數 | `grep -c "_PATTERNS = \[" src/routeByUrl.mjs` | 5 |
 | `runPlan` 單階管線之出口數與 adapterId 展開點 | `grep -c "return done(" src/runPlan.mjs`；`grep -c "\.\.\.stamp" src/runPlan.mjs` | 5（4 個失敗出口＋1 個成功出口）皆經 `done()`；`...stamp` 只出現 2 次（`done` 內對紀錄與結果各展開一次）。此前以 `rec: { method, ...stamp` 計數，只數得到已套者，新出口漏套時照樣回 5（複審指出） |
 | Chromium 系之啟動一律經 w-playwright（w-playwright 帳本 R-PW-ONLY） | ``rg -n --glob '*.{mjs,js}' --glob '!**/node_modules/**' --glob '!**/dist/**' "(from\s+\|import\(\s*\|require\(\s*)['\"\`]playwright(-core)?['\"\`/]" .``；`rg -n --glob '**/package.json' --glob '!**/node_modules/**' '"playwright(-core)?"\s*:' .`；防空集合：同一正則對 w-playwright 之 `src/_pw.mjs` 須命中 | 0／0（2026-11-13 遷移後；`src`、`test`、`toolg`、根目錄腳本、含動態 import）。`dist/` 於發布時重產，不在範圍 |
-| 可達瀏覽器之測試檔皆裝基底拒絕替身 | `rg -l "from '\.\./src/(runPlaywright\|fetchWebByPlaywrightHeadless\|fetchWebByPlaywrightHead\|runPlan\|fetchWeb\|WFetchWeb)\.mjs'" test` 之每一檔須含 `import './tools/noBrowser.mjs'` 或匯入 `sharedChrome.mjs`（後者已帶入前者）：`rg --files-without-match "tools/(noBrowser\|sharedChrome)\.mjs" <上列檔>` 須 0 行（注意 `rg -L` 是跟隨連結、不是「不含者」，曾因此誤用）；防空集合：把任一檔去掉該匯入之副本須被列出 | 21 檔（2026-11-13）：16 檔直接匯入 `noBrowser`、5 個真 Chrome 檔經 `sharedChrome`。新增匯入上列模組之測試檔未加者即「未套」 |
+| 可達瀏覽器之測試檔皆裝基底拒絕替身 | `npx mocha --no-parallel test/unit-browserGuard.test.mjs`（「接線盤點」諸案：以匯入封閉集取代原 `rg` 指令；2026-12-04 起） | 21 檔：16 檔直接匯入 `noBrowser`、5 個需瀏覽器之檔經 `sharedChrome`；另工具 `fetchedAtRunner`（動態匯入）。新增者未加即判紅 |
 | 瀏覽器啟動點全集（R-PW-WIRING） | `rg -n "wpw\.(launchChromium\|launchChromiumPersistent)\(" src` | 1：`src/runPlaywright.mjs` 之 `_runOnce`（無頭、有頭兩階以 `cfg.launch` 區分）。接線測試 `unit-playwrightWiring` 逐階斷言；逐點變異（改回不經 wpw 之寫法）見經驗八 |
 | jsdom 使用站點全集與其接線（R-JSDOM-QUIET：解析不執行 script、不載子資源、不寫呼叫端 console） | `rg -c "new JSDOM\(" src`；`rg -c "new VirtualConsole\(\)" src`；`rg -c "^\s*(runScripts\|resources\|pretendToBeVisual)\s*:" src`（防空集合：把 `src/parseArticle.mjs` 之 `virtualConsole` 選項去掉之副本，第二條須減為 0） | 1／1／0（2026-11-14，jsdom 31.0.0；站點為 `src/parseArticle.mjs` 之 `new JSDOM`）。接線測試 `unit-parseArticle` 之「src內jsdom使用站點之接線」兩案由程式碼取得站點全集、逐點斷言（新增站點先紅）；逐點變異（去掉 `virtualConsole`；加 `resources:'usable'`）見經驗九。**日後若為任一站點設 `runScripts`／`resources`，須重新決定哪些 jsdomError 要轉印，並重跑經驗九之等價比對** |
+
+**R-DATE-WSEMI（日期處理用 wsemi，不自寫曆法運算；2026-12-04）**
+
+- 本地時間字串取自 wsemi（`now2str`），不以 `getFullYear`／`getMonth`／`padStart` 等自行組字；時間戳之擁有者仍只有 `src/fetchedAt.mjs`。
+- wsemi 無對應格式者（ISO 8601 UTC 含毫秒）用內建 `toISOString`。
+- 本套件不宣告 `dayjs`（由 `wsemi` 之相依提供），亦不直接匯入。
+- 盤點：`rg -l "\b(toISOString|toLocale(Date|Time)?String|DateTimeFormat|getFullYear|getMonth|getDate|getHours|getMinutes|getSeconds|dayjs|now2str|now2strp|nowms2str|nowms2strp|nowDay2str|genClockTZ)\b" src` 只得 `src/fetchedAt.mjs`；`rg -n "from ['\"]dayjs" src test toolg` 與 `rg -n "\"dayjs\"" package.json` 皆 0 行。守門：`test/unit-fetchedAtContract.test.mjs`「src內不得有第二處時間戳實作」（以同一組識別字比對 `src` 含子資料夾之 `.mjs`／`.js`／`.cjs`，命中清單恰為本模組；含註解中之字樣，寧可多報）與「fetchedAt.mjs不以本地欄位自行組字」。
+- 語意：`fetchedAt`（`fetchWeb`）為**執行環境之本機時間**，隨主機時區是刻意的契約；測試以 node 子行程之 `env.TZ` 指定時區並斷言 `getTimezoneOffset()` 已生效（不用 shell 之 `TZ=` 前綴）。取值時機之測試比牆鐘字面值，不把無偏移之字串解析回時刻（夏令回撥之重複時段會解錯）。
+- 已知限制（不在本套件處理）：`now2str` 經共用之 `dayjs` 格式化，使用端於同一實例啟用 `preParsePostFormat` 外掛並全域設阿拉伯等語系時，輸出之數字隨語系；只啟用語系、不啟用該外掛則不受影響。已回饋 wsemi。
+
+**R-TEST-BROWSER（預設測試不得啟動安裝版或完整版瀏覽器；2026-12-04）**
+
+- `npm test` 預設只可啟動 Playwright 受管之 headless shell；安裝版 Chrome／Edge、完整版 Chromium 一律不啟動（Windows 上每啟動一個此類根行程即累積一次錯誤密碼登入，10 分鐘 10 次鎖帳號；發布與連動流程直接跑 `npm test`）。
+- 安裝版只在明示開啟時啟動：`WFETCHWEB_REAL_CHROME=1`（無頭）、再加 `WFETCHWEB_REAL_CHROME_HEADED=1`（有頭）；只認 `'1'`。Edge 與完整版 Chromium 恆不放行。
+- 產品之瀏覽器選取（`cfg.launch` 之 `channel`、`headless`）不因測試改動；引擎替換只在 `test/tools/sharedChrome.mjs` 之替身內。
+- 守門兩層（`test/tools/browserGuard.mjs`，經 `noBrowser` 匯入生效）：行程層攔 `child_process`（含 `shell` 指令字串）；拒絕替身遇非 headless shell 之啟動要求。兩者皆另以 `setImmediate` 拋未捕捉例外使當前案例失敗（`nextTick` 於 Playwright 啟動路徑內會丟失，見經驗十一）。
+- 接線盤點（`test/unit-browserGuard.test.mjs`）：匯入封閉集到 `src/runPlaywright.mjs` 之測試檔與工具含 `noBrowser`；匯入 `child_process` 之測試檔含 `browserGuard`；`setBrowserTypeForTest` 只在 `noBrowser`、`sharedChrome`、`unit-playwrightWiring`；測試不呼叫 `launchChromium`、`test`／`src` 不直接匯入 `playwright`／`puppeteer`。
+- 測試中以子行程驗「解析不到安裝版」時，`PROGRAMFILES` 須與 `ProgramW6432` 一併指定（Windows 以後者覆蓋前者）。
 
 ## 〇、輸入空間之軸（建表與審查的起點）
 
@@ -41,7 +59,7 @@
 | 解析路徑 | 3：Readability／內建 adapter／使用端 adapter | `parseArticle` ＋ `findAdapter` |
 | 重試結果 | 3：成功／可重試失敗／不可重試失敗 | `withRetry` 之 `retryable` |
 | 選項邊界 | 型別不符／0／負數／數字字串／Infinity／超過計時器上限 | `getOpt.mjs` 兩層檢核 |
-| 執行環境 | Chrome 有無／camofox 有無／CI／有頭可用 | `test/tools/env.mjs`＋`hasChrome`（2026-11-13 起以 `wpw.findSystemChrome` 只判存在，不啟動瀏覽器） |
+| 執行環境 | Chrome 有無／camofox 有無／CI／有頭可用／瀏覽器引擎（headless shell 或明示之安裝版） | `test/tools/env.mjs`＋`hasChrome`（2026-11-13 起以 `wpw.findSystemChrome` 只判存在，不啟動瀏覽器；只在明示用安裝版時查） |
 | 瀏覽器啟動之拒絕（經 w-playwright） | 5：正常／`PWDEBUG` 為 inspector 值（E_ENV）／`SELENIUM_REMOTE_URL` 有值（E_ENV）／`playwright-core` 版本≠內附表（E_PW_VERSION）／`W_PLAYWRIGHT_LOGON_GUARD` 開且錯誤密碼次數≥1（E_LOGON_GUARD） | w-playwright README〈API〉之 code 表；本套件一律經 `_runOnce` 之 catch 轉為 `playwright-error`（仍依 `maxRetries` 重試） |
 
 **新增擴充點時必問的閘門清單**（新掛點會不會被既有閘門變成 no-op；已踩過三次，見經驗七）：
@@ -85,7 +103,7 @@
 | 判識型別 | `src/constants.mjs` 之 `DETECT_*` | 守門於 `unit-valueDomains`；使用端可註冊之子集見 `detectorContract` 之 `VALID_TYPES` |
 | 判識器契約 | `src/detectorContract.mjs` | 輸入形狀、預設值、錯誤邊界，以及**內容量閘門不適用於使用端判識器**之理由 |
 | 內容量閘門之適用範圍 | `src/inspectHtml.mjs` 之 `_isVolumeGated` | 單一判斷點；此前散在迴圈條件式內 |
-| 時間戳格式與取值時機 | `src/fetchedAt.mjs` | 兩種格式分屬兩個對外表面，統一任一邊皆為破壞性變更 |
+| 時間戳格式與取值時機 | `src/fetchedAt.mjs` | 兩種格式分屬兩個對外表面，統一任一邊皆為破壞性變更；本地時間取自 wsemi（R-DATE-WSEMI） |
 | adapter 契約 | `src/adapterContract.mjs` | 輸入形狀、輸出檢核、錯誤邊界、MIN_CONTENT 門檻；三個掛點（fetch／inspect／parse）各自獨立 |
 | 抓取端契約 | `src/fetchContract.mjs` | 抓取器之輸出檢核與錯誤邊界；對四個內建抓取器與 adapter 之 fetch 一視同仁 |
 | 測試接縫（`opt._fetchers`）之取用規則 | `src/fetcherSeam.mjs` | 原寫在 `runPlan` 內；內建 msn adapter 之 fetch 亦經同一接縫呼叫 curl，故抽出，不在 adapter 內手寫第二份 |
@@ -103,10 +121,11 @@
 | 判識豁免之站台範圍 | adapter 之 `inspect` 欄（契約見 `adapterContract`） | 只做關不做開；`opt.inspect` 位階較高 |
 | 重試骨架與退避訊息 | `src/withRetry.mjs` | |
 | 抓取器註冊表 | `src/runPlan.mjs` 之 `FETCHER_BY_KEY` | 四套命名的唯一交會點 |
-| 測試環境開關 | `test/tools/env.mjs` | `hasChrome` 例外，留在自己的檔（理由見該檔） |
+| 測試環境開關 | `test/tools/env.mjs` | `hasChrome` 例外，留在自己的檔（理由見該檔）。含 `WFETCHWEB_REAL_CHROME`、`WFETCHWEB_REAL_CHROME_HEADED`（R-TEST-BROWSER） |
+| 測試不得啟動安裝版瀏覽器之守門 | `test/tools/browserGuard.mjs` | 判定（`judgeLaunch`、`isShellLaunch`）與回報（使案例失敗）一處決定；`noBrowser` 匯入即生效 |
 | 瀏覽器之啟動（參數合併、守門、Playwright 版本） | 自有套件 `w-playwright`（`wpw.launchChromium`） | 本套件只決定 `cfg.launch`（各階之 headless／channel／args），唯一啟動點為 `src/runPlaywright.mjs` 之 `_runOnce`；不直接依賴 `playwright`／`playwright-core`（版本由 w-playwright 精確釘定） |
-| 測試之真瀏覽器共用（每檔至多啟動一次） | `test/tools/sharedChrome.mjs` | 以 `wpw.setBrowserTypeForTest` 使同檔之全部嘗試共用一個瀏覽器行程；各檔之真啟動以跨行程鎖（`test/_tmp/sharedChrome/launch.lock`）依序進行；被替身取代之部分寫於該檔 |
-| 測試中禁止未經共用之真啟動 | `test/tools/noBrowser.mjs` | 載入即安裝且永不還原之基底替身（一律拒絕）；`sharedChrome`／接線測試之替身疊其上，還原後回到它——擋住 auto 模式意外升級與逾時後殘存之重試（外審 terra #1、#2） |
+| 測試之真瀏覽器共用（每檔至多啟動一次）與引擎選擇 | `test/tools/sharedChrome.mjs` | 以 `wpw.setBrowserTypeForTest` 使同檔之全部嘗試共用一個瀏覽器行程；引擎預設 headless shell（`engineOf`），明示開啟才原樣啟動安裝版；備妥瀏覽器（`prepareBrowser`，缺 headless shell 時下載一次）與各檔之啟動以跨行程鎖（`test/_tmp/sharedChrome/launch.lock`）依序進行；被替身取代之部分寫於該檔 |
+| 測試中禁止未經共用之真啟動 | `test/tools/noBrowser.mjs` | 載入即安裝且永不還原之基底替身（一律拒絕；要求非 headless shell 者另使案例失敗）；`sharedChrome`／接線測試之替身疊其上，還原後回到它——擋住 auto 模式意外升級與逾時後殘存之重試（外審 terra #1、#2） |
 | 測試之守門判讀（恰一串、居末、含守門與預設清單） | `test/tools/guardFacts.mjs` | 接線測試與各真 Chrome 檔之「至多一次」案共用 |
 | 測試執行參數 | `package.json` 之 `scripts.test` | 由外部統一控制器管理；`runCoverage` 從此處解析，不另寫一份 |
 
@@ -205,6 +224,7 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 | 2026-11-13（排程第 442 項） | 瀏覽器改經 w-playwright 啟動；移除 `playwright` 依賴 | 原本直接以 playwright 之 `chromium.launch` 啟動；Windows 上 Chromium 153 起每啟動一個根行程即以無效密碼呼叫一次 `LogonUser`，10 分鐘 10 次即鎖帳號，而本套件每次嘗試各啟動一次（預設至多 6 次），屬「會靜默出錯」之行為（使用者帳號被鎖、抓取端毫無徵兆）。新行為：每次啟動恰一串 `--disable-features`（含 `AutofillAiWalletPrivatePasses`）；`PWDEBUG`（inspector 值）／`SELENIUM_REMOTE_URL`／版本不符／登入守門拒絕時回 `playwright-error`；**啟動失敗之 `message` 改為 w-playwright 之固定詞彙**（不含 Playwright 原錯誤之命令列與路徑）。安裝方須配合：仍須安裝 Google Chrome；若曾以 `message` 字串判斷啟動失敗之細節需改讀 `reason`；勿另裝 `playwright`。實際引擎版本不變（遷移前 `playwright@1.64.1` 帶巢狀之 `playwright-core@1.64.1`；頂層 1.65.0 為 camofox 之相依，未被本套件之啟動使用） |
 | — | 於 adapter 階收攤之失敗結果，頂層新增 `adapterId` | 純新增。`fetchWeb` JSDoc 此前即宣稱「紀錄與頂層皆另帶」，但 `finalize` 之錯誤分支未輸出（複審指出）；可收攤之出口由一個增為三個後，只讀頂層的呼叫端須知道是哪一個 adapter 決定的。落回後階梯耗盡者不帶 |
 | 2026-11-14（jd-fw2） | `jsdom` 由 `^30.1.3` 升至 `31.0.0`（major）；`parseArticle` 之 `new JSDOM` 改傳不轉印之 `virtualConsole` | 依使用者 2026-11-09 之升級原則（新版滿冷卻期且調研無疑慮即升，破壞性更新連動調適）。**等價比對**（88 個輸入：既有測試輸入 12、合成 script／style／style 屬性／大型／畸形 66〔含 13 種邊界輸入〕、真實頁面 10；修前＝HEAD 之 src 加鎖定樹 jsdom 30.1.3，修後＝31.0.0）：`parseArticle` 對外輸出（success／reason／message／title／content）差 **1／88**——`style="DISPLAY:NONE"`（屬性名大寫）此前被判無效而元素「可見」，31 起正確判為隱藏，Readability（只讀 `node.style.display/visibility`）據此少取該區塊，**與瀏覽器一致，屬解析改善，不調適**，已寫入 README 並以測試鎖定；其餘 87 項輸出逐字相同。**須調適者 1 項**：31 起每個無法解析之樣式表經預設 virtualConsole 在呼叫端 `console.error` 印一行「Could not parse CSS stylesheet」（30.x 靜默；實測一個括號不成對、宣告未結束之樣式表，每解析一次印 4 行），故改傳 `new VirtualConsole()`，行為回到升級前，安裝方不需配合。**未造成差異之 31 破壞性變更**：①解析改非同步、遇阻塞式 script 暫停——本套件未設 `runScripts`／`resources`，84 個可建構之輸入皆同步時與 settle 後元素數相同、零請求、阻塞點之後內容完整（建構子返回時 `document.readyState` 由 `loading` 變 `interactive`，無人讀取）；②CSS 引擎重寫之 computed style 差異——Readability 不呼叫 `getComputedStyle`；③canvas 後端改 `@napi-rs/canvas`——本套件不用。**連帶之傳遞相依**：parse5 8.0.1→8.1.0 使序列化時屬性值內之 `<`／`>` 轉義為 `&lt;`／`&gt;`（4／88 之 DOM 序列化位元組不同、1 個頁面之 Readability `content` HTML 不同）；`parseArticle` 只回傳 `textContent` 衍生之 `content`，故無外部影響。詳見經驗九 |
+| 2026-12-04（排程第 846 項） | `wsemi` 升至 `^1.9.97`；`fetchWeb` 之 `fetchedAt` 改取自 wsemi `now2str` | 日期處理用 wsemi 之日期函數、不自寫曆法運算（跨套件裁示，R-DATE-WSEMI）。格式與時區語意不變（本機時間 `YYYY-MM-DD HH:mm:ss`）。可觀察差異：①本機時鐘之年份未滿 1000 時現左補零至 4 位（原不補）；②使用端若於共用之 `dayjs` 啟用 `preParsePostFormat` 並設阿拉伯等語系，`fetchedAt` 之數字隨語系（原恆為 ASCII）；③隨 wsemi 升版，`isfun` 改以 `typeof` 判定，async generator 函數與已撤銷之函數 Proxy 現會通過 adapter／detector 掛點之函數檢核（此前拒收），async generator 當 `match` 時回傳之產生器物件恆為真值、對任何網址皆命中；依跨套件裁示不在本套件加擋。安裝方須配合：勿以 async generator 函數作掛點；以字串解析 `fetchedAt` 且設有上述 dayjs 外掛者須自行處理在地化數字 |
 
 ## 五、驗證慣例
 
@@ -212,5 +232,6 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
   兩者混報會把「少一個 `||` fallback」誇大成「整行未測」，曾因此誤判主要業務路徑沒被測到。
 - 覆蓋率原始資料須**逐 process 計算後取聯集**：測試會 spawn 子行程，跨份混算會得出錯誤數字。
 - 新增 `src/` 模組時一併建同名測試檔；共用核心（被多處 import 者）尤其不可只靠整合測試覆蓋。
-- **真瀏覽器之測試**（2026-11-13 起）：會啟動真 Chrome 者只有 5 檔——`api-fetchWebByPlaywrightHeadless`、`api-httpStatus`、`api-fetcherRetry`、`api-requestIdentity`（無頭）、`api-fetchWebByPlaywrightHeadFlow`（有頭，會開可見視窗）；每檔經 `sharedChrome` 至多啟動一次並以末案斷言之。跑之前後讀目前使用者之錯誤密碼次數（增加即停）；在有人使用之主機上以 `WFETCHWEB_SKIP_HEADED=1` 略過有頭檔。其餘檔不啟動瀏覽器（以「封鎖 playwright 匯入」之掛鉤實測確認，見經驗八）。
-- **改動範圍 → 測試檔**（本套件無 e2e）：瀏覽器啟動（`runPlaywright`、`fetchWebByPlaywright*` 之 `cfg.launch`）→ `unit-playwrightWiring` ＋ 上列 5 檔；`test/tools/sharedChrome.mjs`、`hasChrome.mjs`、`guardFacts.mjs` → 上列 5 檔＋`unit-playwrightWiring`；`jsdom`／`@mozilla/readability` 升版或 `src/parseArticle.mjs` → `unit-parseArticle`＋全部非瀏覽器測試（Readability 路徑被 `api-fetchWeb`、`api-finalUrl`、`unit-escalation`、`unit-fetchWebDispatch` 等多檔經 `parseArticle` 走到），另依經驗九重跑修前／修後等價比對；其餘依上方盤點表各規則之測試。
+- **需瀏覽器之測試**（2026-12-04 起，R-TEST-BROWSER）：需瀏覽器者只有 5 檔——`api-fetchWebByPlaywrightHeadless`、`api-httpStatus`、`api-fetcherRetry`、`api-requestIdentity`、`api-fetchWebByPlaywrightHeadFlow`；每檔經 `sharedChrome` 至多啟動一次並以末案斷言之（含所用引擎）。預設引擎為 headless shell；`WFETCHWEB_REAL_CHROME=1`（有頭另加 `WFETCHWEB_REAL_CHROME_HEADED=1`）改用安裝版 Chrome——明示開啟時跑之前後讀目前使用者之錯誤密碼次數（增加即停）。其餘檔不啟動瀏覽器（以「封鎖 playwright 匯入」之掛鉤實測確認，見經驗八）。
+- **改動範圍 → 測試檔**（本套件無 e2e）：瀏覽器啟動（`runPlaywright`、`fetchWebByPlaywright*` 之 `cfg.launch`）→ `unit-playwrightWiring` ＋ 上列 5 檔；`test/tools/sharedChrome.mjs`、`hasChrome.mjs`、`guardFacts.mjs` → 上列 5 檔＋`unit-playwrightWiring`；`test/tools/browserGuard.mjs`、`noBrowser.mjs`、`importGraph.mjs`、`env.mjs` → `unit-browserGuard`＋上列 5 檔＋全部非瀏覽器測試；`jsdom`／`@mozilla/readability` 升版或 `src/parseArticle.mjs` → `unit-parseArticle`＋全部非瀏覽器測試（Readability 路徑被 `api-fetchWeb`、`api-finalUrl`、`unit-escalation`、`unit-fetchWebDispatch` 等多檔經 `parseArticle` 走到），另依經驗九重跑修前／修後等價比對；其餘依上方盤點表各規則之測試；`src/fetchedAt.mjs` → `unit-fetchedAtContract`＋全部非瀏覽器測試；`wsemi` 升版 → 全部非瀏覽器測試，並比對 `src` 匯入之函數於新舊版之相對匯入封閉集（有程式改動者逐一判讀）。
+- 派工禁止啟動安裝版瀏覽器時直接跑 `npm test` 即可（2026-12-04 起，R-TEST-BROWSER），不需任何預載擋法，亦不得設上述明示開關。

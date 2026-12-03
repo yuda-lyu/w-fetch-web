@@ -2,25 +2,21 @@ import assert from 'assert'
 import includes from 'lodash-es/includes.js'
 import fetchWebByPlaywrightHead from '../src/fetchWebByPlaywrightHead.mjs'
 import serverForTest, { MARKER } from './tools/serverForTest.mjs'
-import hasChrome from './tools/hasChrome.mjs'
-import { skipHeaded } from './tools/env.mjs'
-import createSharedChrome from './tools/sharedChrome.mjs'
+import createSharedChrome, { prepareBrowser, PREPARE_TIMEOUT_MS } from './tools/sharedChrome.mjs'
 import { isGuarded } from './tools/guardFacts.mjs'
+import { realChromeHeaded } from './tools/env.mjs'
 
 
-//有頭模式會開啟實體瀏覽器視窗, 且需要桌面環境。
+//有頭抓取器(fetchWebByPlaywrightHead)之完整流程。
 //
-//跳過條件有三:
-//① 位於CI——GitHub Actions自動設CI=true與GITHUB_ACTIONS=true, 為偵測CI之直接訊號。
-//   不可只靠有頭探測: Linux runner無DISPLAY確實會探測失敗, 但Windows runner有桌面
-//   仍會通過而實際執行, 故仍需此顯性閘門
-//② 有頭模式不可用——無系統Chrome, 或Linux無顯示伺服器(涵蓋非CI但無桌面之環境)。
-//   此判斷必須以有頭進行, 不可用無頭結果推論: Linux常無頭可用而有頭不可用(判斷不啟動瀏覽器, 見test/tools/hasChrome.mjs)
-//③ 設WFETCHWEB_SKIP_HEADED=1——供本機臨時停用, 避免測試期間彈出視窗
-//①③之判斷置於 test/tools/env.mjs; ②之判斷須留在此處, 因其須與待測模式一致
+//預設以headless shell跑(不開視窗): 驗本套件之抓取、驗證元件偵測與點擊、轉址、重試等邏輯, 產品要求之有頭與
+//channel='chrome'由test/tools/sharedChrome.mjs取代, 產品實際送出之啟動選項仍以末案斷言。
+//以安裝版Google Chrome有頭跑(開實體視窗, 需桌面環境)須同時設WFETCHWEB_REAL_CHROME=1與WFETCHWEB_REAL_CHROME_HEADED=1;
+//此時無系統Chrome或Linux無顯示伺服器(DISPLAY、WAYLAND_DISPLAY皆無)則整段略過——此判斷須以有頭進行,
+//不可用無頭結果推論(判斷不啟動瀏覽器, 見test/tools/hasChrome.mjs)
 //
-//本檔之真Chrome至多啟動一次(有頭): 全部嘗試共用一個瀏覽器行程(各嘗試仍各開新context與頁面),
-//被替身取代之部分見test/tools/sharedChrome.mjs
+//本檔之瀏覽器至多啟動一次: 全部嘗試共用一個瀏覽器行程(各嘗試仍各開新context與頁面),
+//引擎與被替身取代之部分見test/tools/sharedChrome.mjs
 
 
 describe('fetchWebByPlaywrightHead完整流程(有頭)', function() {
@@ -29,11 +25,8 @@ describe('fetchWebByPlaywrightHead完整流程(有頭)', function() {
     let sc = createSharedChrome()
 
     before(async function() {
-        this.timeout(120000)
-        if (skipHeaded) {
-            this.skip()
-        }
-        if (!await hasChrome({ headed: true })) {
+        this.timeout(PREPARE_TIMEOUT_MS)
+        if (!await prepareBrowser({ headed: true })) {
             this.skip()
         }
         svr = await serverForTest()
@@ -125,8 +118,8 @@ describe('fetchWebByPlaywrightHead完整流程(有頭)', function() {
     it('本檔之真啟動經w-playwright且至多一次, 送出之選項含守門', function() {
         //設計§5.2: 每檔最多啟動一次; R-PW-WIRING: 替身之呼叫次數>0、每次送出之args含守門且為有頭
         //須與本檔其他案例同跑: 以--grep只選本案時無抓取, nCall為0而失敗(刻意: 替身未被呼叫即可能是啟動未經w-playwright)
-        let r = [sc.nLaunch, sc.nLaunchOk, sc.nCall > 0, sc.launchOpts.every((m) => isGuarded(m.args) && m.headless === false)]
-        let rr = [1, 1, true, true]
+        let r = [sc.nLaunch, sc.nLaunchOk, sc.nCall > 0, sc.launchOpts.every((m) => isGuarded(m.args) && m.headless === false), sc.engines]
+        let rr = [1, 1, true, true, [realChromeHeaded ? 'installed' : 'headless-shell']]
         assert.strict.deepEqual(r, rr)
     })
 

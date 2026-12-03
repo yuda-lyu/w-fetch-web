@@ -319,3 +319,34 @@ API 組出來的 HTML 來源已知，那些猜測對它只剩誤判一個方向�
 - **測試設計**：fixture 取真實頁面之常見形態（分析 script、preload／樣式表、舊式 CMS 之大寫 style 屬性、舊 IE 之 CSS hack、畸形 CSS、script 內之 `<!--`），不照實作構造；
   本檔無替身（真 jsdom、真 Readability、真本機 HTTP 伺服器只計數）。該檔於 30.1.3＋HEAD 之 src 跑為 44 過 2 敗（`DISPLAY:NONE`＝31 之行為；接線）、
   31＋HEAD 之 src 為 44 過 2 敗（console；接線）、31＋新 src 為 46 全過。
+
+## 十、時間戳改用 wsemi（2026-12-04，排程第 846 項）
+
+- **`npm test` 會啟動安裝版 Chrome**：5 個測試檔經 `channel:'chrome'` 啟動系統 Chrome，`WFETCHWEB_SKIP_HEADED=1` 只略過有頭那一檔。
+  不得啟動安裝版瀏覽器時（Windows 上每啟動一次即累積一次錯誤密碼次數），須在跑之前先擋：以預載模組把 `LOCALAPPDATA`、`PROGRAMFILES`、`PROGRAMFILES(X86)`、`HOMEDRIVE`
+  指到不存在處（經 `NODE_OPTIONS=--import=<file URL>`，使 mocha 平行 worker 繼承），`test/tools/hasChrome.mjs` 即回 false、相關案例略過，且即使漏網也找不到執行檔。
+  本輪第一次改前基準未加防護就開跑，數秒後停止重跑（停止後讀錯誤密碼次數為 0、系統暫存夾無 Playwright 之啟動痕跡）——**先查測試會啟動什麼，再跑第一次**。
+- **改用 `now2str` 之唯一語意差異是年份補零**（原寫法不補，時鐘落在 1000 年前才看得到）；時區、夏令時間、跨日行為相同。其餘新測試對修前版皆綠（行為保持），修前紅只有年份那一案。
+- **多時區與固定時鐘**：子行程以 `env.TZ` 指定時區，行程內以子類別取代全域 `Date` 固定時鐘——dayjs 取「現在」走 `new Date()`，故一併生效；每案另斷言 `getTimezoneOffset()`。
+  跨午夜之兩次讀值（毫秒差 1）可分辨「讀兩次時鐘再拼接」之錯誤實作，只靠格式與時區之案例分不出。
+- **「單一擁有者」守門要跟著實作換詞**：原守門比對 `toISOString()`／`getFullYear()` 字面，改用 wsemi 後他檔呼叫 `now2str` 就抓不到；須把 wsemi 取現在時間之函數族一併列入，
+  並以「命中清單恰為本模組」兼作已知正例（掃描範圍壞掉時不會回空而過）。
+- **外審抓到而自審漏掉者**（皆已重現）：以固定字元位置切 `now2str` 會截壞超過 4 位之年份（改以 `T` 分段）；既有「取值時機」案把無偏移之本地字串解析回時刻，
+  夏令回撥之重複時段會誤報；成功路徑改取抓取前之時刻、或 ISO 版以本機時刻冒充 UTC，舊測試全綠；共用 `dayjs` 之全域語系外掛可改變 `now2str` 之數字。
+  **改用共用函式庫之格式化時，要把「全域設定可被使用端改動」列為一軸**。
+- **升版前先比對實際用到之函數**：自 `src` 匯入點展開 wsemi 之相對匯入封閉集（48 檔），有程式改動者只有 `isfun`——async generator 函數現會通過掛點之函數檢核，
+  當 `match` 用時對任何網址皆命中（回傳之產生器物件恆為真值）。
+
+## 十一、預設測試改用 headless shell 並設守門（2026-12-04，第 846 項補輪）
+
+（上節第一點之預載擋法自本節起不再需要。）
+
+- **`w-playwright` 之測試接縫可換引擎而不改產品碼**：替身收到合併後選項，`next(o)` 以改過之選項重走完整流程；移除 `channel`／`executablePath`、設 `headless:true` 即以 headless shell 啟動。
+  有頭抓取器之驗證點擊（滑鼠軌跡、容器座標、視窗比例座標）在 headless shell 亦成立。headless shell 之 UA 為 `HeadlessChrome/…`。
+- **「拒絕啟動」不等於「測試失敗」**：抓取函數把啟動錯誤吞成 `playwright-error`，只拒絕時試圖啟動安裝版之案例照樣可全綠；須另拋未捕捉例外讓 mocha 判失敗。
+- **該例外要用 `setImmediate`，不可用 `process.nextTick`**：在 Playwright 啟動路徑內（其 `child_process.spawn` 被攔處）以 `nextTick` 拋出時，回呼有執行但 `uncaughtException` 沒發出，案例通過、不留痕跡。
+  同一寫法在一般案例與替身內都會判紅，故**守門要在它實際被觸發之路徑上驗**，不能只用最小案例；且重現須走 `channel:'chrome'`（改用 `executablePath` 之夾具重現不出，變異存活後才發現）。
+- **Windows 建立 64 位元子行程時以 `ProgramW6432` 覆蓋 `ProgramFiles`**：只在子行程環境指定 `PROGRAMFILES` 到假目錄是無效的，子行程仍找到真的安裝版 Chrome。本輪由底層安全網記到一筆對真路徑之啟動嘗試（已擋下、未啟動）才發現；
+  兩者須一併指定，並以一案驗「子行程解析不到安裝版」。上節以預載模組在行程內改 `process.env` 之作法不受此影響。
+- **`playwright-core` 之 `childProcess.spawn` 為即時取值**（打包時以 getter 轉出），事後替換 `require('child_process').spawn` 即攔得到；`promisify(execFile)` 靠自訂符號，包裝時須一併包。
+- **驗「不得啟動」時另鋪一層獨立安全網**（預載、先於測試包裝 `child_process`、拒絕並記錄 chrome／msedge）：守門本身有錯或做變異時，不致真的啟動。

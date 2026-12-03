@@ -13,6 +13,11 @@
 //({success,html,method,snapshot})會丟棄fetchedAt, 使兩者從不同時出現在同一個結果裡。
 //故統一任一邊都是對該表面的破壞性變更, 須另行決定, 不在本模組職權內。
 //本模組的職責只有一個: 使這兩個決定各自只有一處實作
+//
+//本地時間取自wsemi之now2str(日期處理用wsemi, 不在本套件自寫曆法欄位組字);
+//ISO 8601 UTC含毫秒者wsemi無對應函數, 用內建toISOString
+
+import now2str from 'wsemi/src/now2str.mjs'
 
 
 /**
@@ -39,7 +44,9 @@ function fetchedAtIso() {
  *
  * 供fetchWeb之finalize使用，於彙整結果時取值，代表「完成」的時間
  *
- * @returns {String} 回傳'YYYY-MM-DD HH:mm:ss'格式之本地時間字串
+ * 時區為執行環境之本機時區(隨主機設定與環境變數TZ)，不含時區偏移
+ *
+ * @returns {String} 回傳'YYYY-MM-DD HH:mm:ss'格式之本地時間字串，年份至少4位(不足者左補0)
  * @example
  *
  * import { fetchedAtLocal } from './src/fetchedAt.mjs'
@@ -49,10 +56,10 @@ function fetchedAtIso() {
  *
  */
 function fetchedAtLocal() {
-    let d = new Date()
-    let pad = (n) => String(n).padStart(2, '0')
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
-        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
+    //now2str()回傳本機時間之'YYYY-MM-DDTHH:mm:ssZ', 以'T'分出日期段與時刻段(不以固定字元位置切, 超過4位之年份亦完整),
+    //時刻段取'HH:mm:ss'以捨去時區偏移; 只呼叫一次, 日期與時刻才屬同一瞬間
+    let [day, time] = now2str().split('T')
+    return day + ' ' + time.slice(0, 8)
 }
 
 

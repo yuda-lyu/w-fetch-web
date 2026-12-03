@@ -334,3 +334,15 @@ let r = await fetchWeb(url, {
     attempts: [],
 }
 ```
+
+## Tests
+
+`npm test` 預設**不啟動**已安裝之 Google Chrome／Microsoft Edge（Windows 上每啟動一次安裝版或完整版 Chromium 瀏覽器即累積一次錯誤密碼登入，短時間內次數過多會鎖住帳號）。需瀏覽器之案例改以 Playwright 受管之 headless shell 執行（未安裝時由 `w-playwright` 之 `ensureChromium()` 下載一次），有頭抓取器之案例亦同（不開視窗）。測試中任何試圖啟動安裝版或完整版瀏覽器者，該次執行即失敗（`test/tools/browserGuard.mjs`）。
+
+要以安裝版 Google Chrome 驗證時，以環境變數明示開啟（只認 `1`）：
+
+| 環境變數 | 作用 |
+|---|---|
+| `WFETCHWEB_REAL_CHROME=1` | 需瀏覽器之無頭案例改用安裝版 Google Chrome；本機沒有 Chrome 時略過 |
+| `WFETCHWEB_REAL_CHROME_HEADED=1` | 須與上者同時設定：有頭抓取器之案例改以安裝版 Chrome 有頭執行（會開視窗，需桌面環境） |
+| `WFETCHWEB_TEST_CAMOFOX=1` | 另跑實際啟動 Camoufox 之案例（須已下載其執行檔） |

@@ -2,7 +2,10 @@ import wpw from 'w-playwright'
 
 
 /**
- * 檢核執行環境是否有可供channel='chrome'使用之系統Chrome, 用於測試中判斷是否跳過須實際啟動瀏覽器之案例
+ * 檢核執行環境是否有可供channel='chrome'使用之系統Chrome
+ *
+ * 只在明示開啟以安裝版Chrome跑時使用(WFETCHWEB_REAL_CHROME, 經sharedChrome之prepareBrowser判斷是否略過);
+ * 預設跑法用headless shell, 不看本函數
  *
  * 原本以實際啟動瀏覽器探測(每個測試檔各啟動一次); Windows上Chromium 153起每啟動一次瀏覽器根行程,
  * 錯誤密碼次數即+1, 探測本身就在消耗帳號鎖定之額度。故改以w-playwright之findSystemChrome判定:

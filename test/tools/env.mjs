@@ -21,9 +21,16 @@ let isCI = process.env.CI === 'true' || process.env.CI === '1' || process.env.GI
 let camofoxInstalled = resolveCamofoxServer() !== null
 
 
-//是否跳過有頭瀏覽器案例
-//CI無顯示器故一律跳過; 本機另可設WFETCHWEB_SKIP_HEADED=1臨時停用, 避免測試期間彈出視窗
-let skipHeaded = isCI || process.env.WFETCHWEB_SKIP_HEADED === '1'
+//需瀏覽器之案例是否改以安裝版Google Chrome(channel='chrome')跑, 須明示開啟, 只認'1'
+//預設(未開啟): 同一批案例以Playwright受管之headless shell跑(見test/tools/sharedChrome.mjs)。
+//為何預設不用安裝版: Windows上Chromium 153起每啟動一個瀏覽器根行程即以無效密碼替目前使用者登入一次,
+//10分鐘內10次即鎖住帳號; 發布與連動流程直接跑npm test, 預設跑法不得消耗這個額度(headless shell不觸發)
+let realChrome = process.env.WFETCHWEB_REAL_CHROME === '1'
+
+
+//有頭(開實體視窗)之案例是否以安裝版Google Chrome有頭跑, 須與WFETCHWEB_REAL_CHROME同時明示開啟, 只認'1'
+//未開啟時有頭抓取器之案例以headless shell跑(邏輯相同, 不開視窗)
+let realChromeHeaded = realChrome && process.env.WFETCHWEB_REAL_CHROME_HEADED === '1'
 
 
 //是否執行實際啟動Camofox瀏覽器之案例
@@ -34,6 +41,7 @@ let testCamofox = process.env.WFETCHWEB_TEST_CAMOFOX === '1'
 export {
     isCI,
     camofoxInstalled,
-    skipHeaded,
+    realChrome,
+    realChromeHeaded,
     testCamofox
 }

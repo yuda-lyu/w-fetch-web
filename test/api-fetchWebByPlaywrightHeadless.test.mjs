@@ -2,12 +2,13 @@ import assert from 'assert'
 import includes from 'lodash-es/includes.js'
 import fetchWebByPlaywrightHeadless from '../src/fetchWebByPlaywrightHeadless.mjs'
 import serverForTest, { MARKER } from './tools/serverForTest.mjs'
-import hasChrome from './tools/hasChrome.mjs'
-import createSharedChrome from './tools/sharedChrome.mjs'
+import createSharedChrome, { prepareBrowser, PREPARE_TIMEOUT_MS } from './tools/sharedChrome.mjs'
 import { isGuarded } from './tools/guardFacts.mjs'
+import { realChrome } from './tools/env.mjs'
 
 
-//本檔之真Chrome至多啟動一次: 全部嘗試共用一個瀏覽器行程, 被替身取代之部分見test/tools/sharedChrome.mjs
+//本檔之瀏覽器至多啟動一次(預設headless shell, WFETCHWEB_REAL_CHROME=1改用安裝版Chrome):
+//全部嘗試共用一個瀏覽器行程, 引擎與被替身取代之部分見test/tools/sharedChrome.mjs
 describe('fetchWebByPlaywrightHeadless', function() {
 
     let svr = null
@@ -15,9 +16,9 @@ describe('fetchWebByPlaywrightHeadless', function() {
     let sc = createSharedChrome()
 
     before(async function() {
-        this.timeout(60000)
+        this.timeout(PREPARE_TIMEOUT_MS)
         svr = await serverForTest()
-        chromeOk = await hasChrome()
+        chromeOk = await prepareBrowser()
         if (chromeOk) {
             sc.install()
         }
@@ -63,7 +64,7 @@ describe('fetchWebByPlaywrightHeadless', function() {
 
     it('抓取正常網頁回傳渲染後HTML', async function() {
         if (!chromeOk) {
-            //執行環境無Chrome(channel='chrome')則跳過, 不誤報失敗
+            //明示改用安裝版Chrome而本機沒有時略過(預設headless shell取不到即失敗, 不略過)
             this.skip()
         }
         this.timeout(60000)
@@ -92,8 +93,8 @@ describe('fetchWebByPlaywrightHeadless', function() {
         }
         //設計§5.2: 每檔最多啟動一次; R-PW-WIRING: 替身之呼叫次數>0、每次送出之args含守門(真啟動即用第一次之選項)
         //須與本檔其他案例同跑: 以--grep只選本案時無抓取, nCall為0而失敗(刻意: 替身未被呼叫即可能是啟動未經w-playwright)
-        let r = [sc.nLaunch, sc.nLaunchOk, sc.nCall > 0, sc.launchOpts.every((m) => isGuarded(m.args))]
-        let rr = [1, 1, true, true]
+        let r = [sc.nLaunch, sc.nLaunchOk, sc.nCall > 0, sc.launchOpts.every((m) => isGuarded(m.args)), sc.engines]
+        let rr = [1, 1, true, true, [realChrome ? 'installed' : 'headless-shell']]
         assert.strict.deepEqual(r, rr)
     })
 
