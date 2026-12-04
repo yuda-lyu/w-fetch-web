@@ -1,4 +1,5 @@
 import isestr from 'wsemi/src/isestr.mjs'
+import cstr from 'wsemi/src/cstr.mjs'
 import isValidUrl from './isValidUrl.mjs'
 
 
@@ -24,8 +25,10 @@ import isValidUrl from './isValidUrl.mjs'
  */
 function getUrlErrorResult(url, method, fetchedAt) {
 
+    //url欄以cstr轉字串: 原String(url)遇Object.create(null)即拋TypeError而使抓取器reject;
+    //cstr只轉字串與數字, 其餘(null、undefined、布林、物件)為''
     if (!isestr(url)) {
-        return { status: 'error', url: String(url), message: 'url is required (string)', reason: 'invalid-url', method, fetchedAt, attempts: 0 }
+        return { status: 'error', url: cstr(url), message: 'url is required (string)', reason: 'invalid-url', method, fetchedAt, attempts: 0 }
     }
 
     if (!isValidUrl(url)) {

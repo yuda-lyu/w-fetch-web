@@ -1,5 +1,6 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
+import errText from './errText.mjs'
 
 
 //抓取端之契約：本模組為其唯一事實來源
@@ -85,7 +86,7 @@ async function runFetchSafely(fn, url, opt, reason, pre) {
     catch (err) {
 
         //await同時涵蓋同步拋錯與async reject
-        return { status: 'error', reason, message: pre + 'error: ' + (err?.message || String(err)) }
+        return { status: 'error', reason, message: pre + 'error: ' + errText(err) }
     }
 
     return checkFetched(r, reason, pre) || r

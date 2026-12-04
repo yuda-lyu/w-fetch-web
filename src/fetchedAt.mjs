@@ -46,7 +46,7 @@ function fetchedAtIso() {
  *
  * 時區為執行環境之本機時區(隨主機設定與環境變數TZ)，不含時區偏移
  *
- * @returns {String} 回傳'YYYY-MM-DD HH:mm:ss'格式之本地時間字串，年份至少4位(不足者左補0)
+ * @returns {String} 回傳'YYYY-MM-DD HH:mm:ss'格式之本地時間字串(年份4位，不足者左補0)；系統時鐘之年份超出0000~9999時回傳''
  * @example
  *
  * import { fetchedAtLocal } from './src/fetchedAt.mjs'
@@ -56,10 +56,11 @@ function fetchedAtIso() {
  *
  */
 function fetchedAtLocal() {
-    //now2str()回傳本機時間之'YYYY-MM-DDTHH:mm:ssZ', 以'T'分出日期段與時刻段(不以固定字元位置切, 超過4位之年份亦完整),
-    //時刻段取'HH:mm:ss'以捨去時區偏移; 只呼叫一次, 日期與時刻才屬同一瞬間
+    //now2str()回傳本機時間之'YYYY-MM-DDTHH:mm:ss±HH:mm', 年份超出0000~9999時回''(wsemi 1.9.98起);
+    //後者本函數亦回''——本函數在彙整結果時呼叫, 此處拋錯即使fetchWeb reject。
+    //以'T'分出日期段與時刻段, 時刻段取'HH:mm:ss'以捨去時區偏移; 只呼叫一次, 日期與時刻才屬同一瞬間
     let [day, time] = now2str().split('T')
-    return day + ' ' + time.slice(0, 8)
+    return time === undefined ? '' : day + ' ' + time.slice(0, 8)
 }
 
 

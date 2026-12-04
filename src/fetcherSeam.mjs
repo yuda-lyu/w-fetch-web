@@ -1,5 +1,4 @@
-import isobj from 'wsemi/src/isobj.mjs'
-import isfun from 'wsemi/src/isfun.mjs'
+import { getOptObj, getOptFun } from './getOpt.mjs'
 
 
 //測試接縫之取用規則：本模組為其唯一事實來源
@@ -12,6 +11,8 @@ import isfun from 'wsemi/src/isfun.mjs'
 //此規則原寫在 runPlan 內; 內建 msn adapter 之 fetch 掛點亦須經 curl 呼叫其內容 API,
 //且同樣需要被測試置換——若在 adapter 內再手寫一份「有 _fetchers.curl 就用它」,
 //即是同一個決定的第二處實作, 兩處日後會分歧(例如一處加了型別檢核、另一處沒有)
+//
+//取值口徑同其他選項(getOpt): 讀取拋錯、非一般物件視為未給, 不使呼叫端之公開函數reject
 
 
 /**
@@ -32,11 +33,7 @@ import isfun from 'wsemi/src/isfun.mjs'
  *
  */
 function fetcherOf(opt, fetcherKey, real) {
-    let fs = opt?._fetchers
-    if (isobj(fs) && isfun(fs[fetcherKey])) {
-        return fs[fetcherKey]
-    }
-    return real
+    return getOptFun(getOptObj(opt, '_fetchers', null), fetcherKey, real)
 }
 
 

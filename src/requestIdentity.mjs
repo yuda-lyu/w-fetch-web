@@ -1,3 +1,4 @@
+import iseobj from 'wsemi/src/iseobj.mjs'
 import { getOptStr } from './getOpt.mjs'
 
 
@@ -103,7 +104,7 @@ function getBrowserPageOptions(opt) {
     if (v.acceptLanguage !== '') {
         headers['Accept-Language'] = v.acceptLanguage
     }
-    if (Object.keys(headers).length > 0) {
+    if (iseobj(headers)) {
         out.extraHTTPHeaders = headers
     }
 

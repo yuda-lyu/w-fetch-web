@@ -10,6 +10,11 @@ import resolveCamofoxServer from '../../src/resolveCamofoxServer.mjs'
 //各開關之語意見下方各常數之註解, 此處為其唯一說明處
 
 
+//關閉camofox server之當機遙測(@askjo/camofox-browser預設開啟, 當機時連外部端點)
+//匯入本模組之測試檔所起的子行程皆沿用process.env; 凡會spawn真實camofox server之測試檔須匯入本模組
+process.env.CAMOFOX_CRASH_REPORT_ENABLED = 'false'
+
+
 //CI環境
 //GitHub Actions會自動設CI=true與GITHUB_ACTIONS=true。
 //佔用固定埠、spawn子行程、或需顯示器之案例於CI一律跳過

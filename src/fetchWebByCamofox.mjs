@@ -5,7 +5,7 @@ import withRetry from './withRetry.mjs'
 import resolveCamofoxServer from './resolveCamofoxServer.mjs'
 import snapshotToHtml from './snapshotToHtml.mjs'
 import runCamofoxAttempt from './runCamofoxAttempt.mjs'
-import { getOptPInt, getOptP0Int } from './getOpt.mjs'
+import { getOptPInt, getOptP0Int, getOptPort, getOptBool } from './getOpt.mjs'
 import { METHOD_CAMOFOX as METHOD } from './constants.mjs'
 
 
@@ -26,7 +26,7 @@ let SNAPSHOT_MIN_CHARS = 50
  * POST /tabs 建立tab；
  * GET /tabs/:id/snapshot 取accessibility snapshot(含內部重試)；
  * DELETE /tabs/:id 關閉tab；
- * 殺整棵server進程樹(Windows用taskkill /F /T，Unix以負PID對spawn時建立之行程群組送SIGTERM)
+ * 殺整棵server進程樹(經wsemi之execProcessKillPid：Windows以taskkill /T /F且不開視窗，Linux／macOS以ps列舉子孫後逐一SIGKILL)
  *
  * 對server之每次HTTP請求皆有15秒硬上限，逾時即abort，不因server無回應而永久等待；
  * 單次嘗試之server啟動與清理皆由runCamofoxAttempt完成，故重試退避期間不會佔用該埠
@@ -46,11 +46,12 @@ let SNAPSHOT_MIN_CHARS = 50
  *
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Integer} [opt.port=19377] 輸入Camofox server監聽埠號整數，預設19377。並行呼叫時每個呼叫須給不同埠號
+ * @param {Integer} [opt.port=19377] 輸入Camofox server監聽埠號整數(1至65535，超出者視為未給)，預設19377。並行呼叫時每個呼叫須給不同埠號
  * @param {Integer} [opt.serverStartTimeoutMs=30000] 輸入等待Camofox server啟動最長毫秒整數，預設30000
  * @param {Integer} [opt.snapshotRetries=3] 輸入snapshot內容不足時之重取次數整數，預設3
  * @param {Integer} [opt.snapshotWaitMs=5000] 輸入snapshot重取間隔毫秒整數，預設5000
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避與snapshot重取訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，本函數不會reject
  * @example
  *
@@ -99,7 +100,7 @@ async function fetchWebByCamofox(url, opt = {}) {
     }
 
     //port
-    let port = getOptPInt(opt, 'port', DEFAULT_PORT)
+    let port = getOptPort(opt, 'port', DEFAULT_PORT)
 
     //serverStartTimeoutMs
     let serverStartTimeoutMs = getOptPInt(opt, 'serverStartTimeoutMs', DEFAULT_SERVER_START_TIMEOUT_MS)
@@ -113,6 +114,9 @@ async function fetchWebByCamofox(url, opt = {}) {
     //maxRetries
     let maxRetries = getOptP0Int(opt, 'maxRetries', DEFAULT_MAX_RETRIES)
 
+    //useShowLog
+    let useShowLog = getOptBool(opt, 'useShowLog', true)
+
     //單次嘗試自行擁有server之生命週期, 回傳時資源已釋放, 故退避期間不會有殘留server佔用埠
     let r = await withRetry(() => runCamofoxAttempt(url, {
         camofoxServer,
@@ -121,9 +125,11 @@ async function fetchWebByCamofox(url, opt = {}) {
         snapshotRetries,
         snapshotWaitMs,
         snapshotMinChars: SNAPSHOT_MIN_CHARS,
+        useShowLog,
     }), {
         maxRetries,
         tag: 'fetchWebByCamofox',
+        useShowLog,
     })
 
     if (r.ok) {

@@ -1,0 +1,70 @@
+import fs from 'fs'
+import http from 'http'
+import { spawn } from 'child_process'
+
+
+//假的camofox server腳本: 供runCamofoxAttempt之測試當作cfg.camofoxServer, 由受測物以`node <本檔>`起子行程
+//
+//與camofoxServerFake(測試行程內之HTTP server)之差別: 本檔就是被起、被終止的那個行程,
+//可驗清理(整棵行程樹)與就緒探測之行為; 監聽埠取自受測物帶入之CAMOFOX_PORT
+//
+//行為由環境變數WFW_FAKE_CAMOFOX(JSON)指定(受測物把process.env原樣帶給子行程):
+//  pidFile     另起一個孫行程(模擬server起的瀏覽器)並把{server,child}之pid寫入該檔
+//  logFile     逐列寫入收到之請求{method,url,body}
+//  hang        GET /tabs收到後不回應(模擬server已監聽但卡住)
+//  createError POST /tabs回{error:<此字串>}
+//  snapshot    GET snapshot之回應物件
+//
+//安全網: 本行程與孫行程皆於90秒後自行結束, 受測物未清理時(變異、缺陷)不留孤兒
+let mode = JSON.parse(process.env.WFW_FAKE_CAMOFOX || '{}')
+let LIFE_MS = 90000
+setTimeout(() => process.exit(0), LIFE_MS)
+
+
+if (mode.pidFile) {
+    //須detached: Windows上libuv把非detached之子行程放進隨父行程結束之job, 只終止本行程也會帶走它,
+    //如此則驗不出「是否終止整棵樹」。detached者仍以本行程為父, 行程樹終止(taskkill /T、ps之ppid)找得到
+    let child = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${LIFE_MS})`], { stdio: 'ignore', windowsHide: true, detached: true })
+    child.unref()
+    fs.writeFileSync(mode.pidFile, JSON.stringify({ server: process.pid, child: child.pid }))
+}
+
+
+let send = (res, obj) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(obj))
+}
+
+
+let server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (d) => {
+        body += d
+    })
+    req.on('end', () => {
+        let pathname = (req.url || '').split('?')[0]
+        if (mode.logFile) {
+            fs.appendFileSync(mode.logFile, JSON.stringify({ method: req.method, url: pathname, body }) + '\n')
+        }
+        if (req.method === 'GET' && pathname === '/tabs') {
+            if (mode.hang) {
+                return
+            }
+            send(res, [])
+            return
+        }
+        if (req.method === 'POST' && pathname === '/tabs') {
+            send(res, mode.createError ? { error: mode.createError } : { tabId: 'tab-s' })
+            return
+        }
+        if (req.method === 'GET' && pathname.endsWith('/snapshot')) {
+            send(res, mode.snapshot || { totalChars: 300, snapshot: '- paragraph: ' + 'x'.repeat(300) })
+            return
+        }
+        send(res, { ok: true })
+    })
+})
+
+
+//不指定host, 同時涵蓋localhost解析為127.0.0.1與::1
+server.listen(Number(process.env.CAMOFOX_PORT))

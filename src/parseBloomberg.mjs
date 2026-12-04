@@ -1,3 +1,6 @@
+import isobj from 'wsemi/src/isobj.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
+import j2o from 'wsemi/src/j2o.mjs'
 import { meetsMinContent } from './adapterContract.mjs'
 import extractHtmlTitle from './extractHtmlTitle.mjs'
 
@@ -29,13 +32,11 @@ function parseBloomberg(html, url) {
         return { success: false, reason: 'adapter-parse-miss', message: 'bloomberg: no __NEXT_DATA__' }
     }
 
-    let data
-    try {
-        data = JSON.parse(m[1])
-    }
-    catch {
+    let rj = j2o(m[1], { returnWithStateAndMsg: true })
+    if (rj.state === 'error') {
         return { success: false, reason: 'adapter-parse-miss', message: 'bloomberg: __NEXT_DATA__ JSON parse failed' }
     }
+    let data = rj.msg
 
     let story = data?.props?.pageProps?.story
     let blocks = story?.body?.content
@@ -45,10 +46,10 @@ function parseBloomberg(html, url) {
 
     let SKIP = new Set(['ad', 'inline-newsletter', 'inline-recirc', 'media', 'image', 'video', 'blockquote-instagram'])
     let nodeText = (n) => {
-        if (n === null || typeof n !== 'object') {
+        if (!isobj(n)) {
             return ''
         }
-        let t = typeof n.value === 'string' ? n.value : ''
+        let t = isstr(n.value) ? n.value : ''
         if (Array.isArray(n.content)) {
             t += n.content.map(nodeText).join('')
         }
@@ -67,7 +68,7 @@ function parseBloomberg(html, url) {
     }
 
     let content = paragraphs.join('\n\n')
-    let title = (typeof story.headline === 'string' ? story.headline : extractHtmlTitle(html)).trim()
+    let title = (isstr(story.headline) ? story.headline : extractHtmlTitle(html)).trim()
 
     if (!meetsMinContent(content)) {
         return { success: false, reason: 'empty-content', message: 'bloomberg: content too short (' + content.length + ' chars)' }

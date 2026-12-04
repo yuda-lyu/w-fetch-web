@@ -27,6 +27,7 @@ let DEFAULT_POST_NAV_WAIT_MS = 3000
  * @param {Integer} [opt.postNavigationWaitMs=3000] 輸入導航後額外等待毫秒整數，預設3000
  * @param {Boolean} [opt.waitForRedirect=false] 輸入是否等待JS轉址完成布林值，預設false
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,method,fetchedAt,attempts}（contentKind為'raw'或'synthesized'，後者代表內容由Shadow DOM穿透後合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，本函數不會reject
  * @example
  *

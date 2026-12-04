@@ -4,6 +4,9 @@ import estimateVisibleText from './estimateVisibleText.mjs'
 import { DETECT_PASS, DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY } from './constants.mjs'
 import { CHALLENGE_RESOURCES } from './challengeResources.mjs'
 import { isValidDetector, normalizeDetector, ORIGIN_CUSTOM } from './detectorContract.mjs'
+import { getOptStr, getOptArr, getOptBool } from './getOpt.mjs'
+import errText from './errText.mjs'
+import { unescQuotes } from './escHtml.mjs'
 
 
 //載入與轉址interstitial之標題前綴
@@ -78,7 +81,7 @@ function _isVolumeGated(d) {
 //建立判識用之上下文
 //visible之估算須掃過整份HTML, 成本較高, 故改為惰性計算並快取,
 //僅在實際用到可見文字之判識器才付出該成本
-function _mkCtx(html) {
+function _mkCtx(html, isSynth) {
 
     let lower = html.toLowerCase()
     let title = html.match(/<title>([^<]*)/i)?.[1]?.trim() || ''
@@ -91,7 +94,8 @@ function _mkCtx(html) {
         titleLower: title.toLowerCase(),
         get visible() {
             if (visible === null) {
-                visible = estimateVisibleText(html)
+                //合成內容由escHtml轉義, 引號類先還原, 使可見字數與原文一致
+                visible = estimateVisibleText(isSynth ? unescQuotes(html) : html)
             }
             return visible
         },
@@ -340,12 +344,12 @@ function inspectHtml(html, opt = {}) {
     }
 
     //合成內容只跑semantic類; 非'synthesized'之值一律視為原始文件, 跑全部判識器
-    let isSynth = opt?.contentKind === 'synthesized'
+    let isSynth = getOptStr(opt, 'contentKind', 'raw') === 'synthesized'
 
     //使用端判識器排於內建之前, 與adapter之覆寫順序一致。
     //內建清單之關鍵字全為英文, 中文與其他語系之攔阻頁只能靠呼叫端自行補充——
     //套件的發版次數必然少於安裝方遇到新情況的次數, 故此處提供機制而非追加清單
-    let custom = (Array.isArray(opt?.detectors) ? opt.detectors : [])
+    let custom = getOptArr(opt, 'detectors', [])
         .filter(isValidDetector)
         .map(normalizeDetector)
 
@@ -358,11 +362,11 @@ function inspectHtml(html, opt = {}) {
     //兩個不同擁有者共用一個開關, 是CLAUDE_rulebook.md〇「閘門的軸與被閘的軸必須是同一個」所禁。
     //
     //opt.inspect為總開關則不在此列: 它是呼叫端對本次呼叫的明確指示, 兩邊都關是他自己的決定
-    let useBuiltin = opt?.builtin !== false
+    let useBuiltin = getOptBool(opt, 'builtin', true)
     let base = useBuiltin ? DETECTORS : []
     let all = custom.length > 0 ? [...custom, ...base] : base
 
-    let c = _mkCtx(html)
+    let c = _mkCtx(html, isSynth)
 
     for (let d of all) {
         if (isSynth && d.evidence === 'structural') {
@@ -385,14 +389,27 @@ function inspectHtml(html, opt = {}) {
             hit = d.test(c)
         }
         catch (err) {
-            if (opt?.useShowLog !== false && d.id) {
-                console.warn('[inspectHtml] detector ' + d.id + ' error: ' + (err?.message || String(err)) + ' — skipped')
+            if (getOptBool(opt, 'useShowLog', true) && d.id) {
+                console.warn('[inspectHtml] detector ' + d.id + ' error: ' + errText(err) + ' — skipped')
             }
             continue
         }
 
         if (hit) {
-            return { pass: false, type: d.type, message: isfun(d.message) ? d.message(c) : d.message }
+
+            //message為函數時另行呼叫, 拋錯不得使fetchWeb reject; test已判定命中, 保留其判定而以固定退路作訊息
+            //(略過該項會使攔阻頁被當文章回傳)
+            let message
+            try {
+                message = isfun(d.message) ? d.message(c) : d.message
+            }
+            catch (err) {
+                if (getOptBool(opt, 'useShowLog', true) && d.id) {
+                    console.warn('[inspectHtml] detector ' + d.id + ' message error: ' + errText(err))
+                }
+                message = 'detector ' + (d.id || d.type) + ' matched'
+            }
+            return { pass: false, type: d.type, message }
         }
     }
 

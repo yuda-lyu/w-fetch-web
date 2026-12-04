@@ -102,6 +102,21 @@ describe('withRetry', function() {
         assert.strict.deepEqual(t, tt)
     })
 
+    it('單次嘗試函數拋錯者不重試, 原錯誤外拋', async function() {
+        let n = 0
+        let boom = new Error('boom')
+        let got = null
+        await withRetry(async () => {
+            n += 1
+            throw boom
+        }, { maxRetries: 3, tag: 't', useShowLog: false }).catch((err) => {
+            got = err
+        })
+        let t = [got === boom, n]
+        let tt = [true, 1]
+        assert.strict.deepEqual(t, tt)
+    })
+
     it('attempt序號由1起算並傳入單次嘗試函數', async function() {
         this.timeout(30000)
         let seen = []
@@ -149,6 +164,20 @@ describe('withRetry之退避訊息', function() {
         })
         let t = out.includes('error: page.goto failed')
         let tt = true
+        assert.strict.deepEqual(t, tt)
+    })
+
+    it('每次退避依序遞增(第1次3000ms、第2次6000ms)', async function() {
+        this.timeout(30000)
+        let out = await captureStderr(async () => {
+            let n = 0
+            await withRetry(async () => {
+                n += 1
+                return n < 3 ? { ok: false, message: 'm' } : { ok: true }
+            }, { maxRetries: 2, tag: 't' })
+        })
+        let t = [...out.matchAll(/等 (\d+)ms/g)].map((m) => m[1])
+        let tt = ['3000', '6000']
         assert.strict.deepEqual(t, tt)
     })
 

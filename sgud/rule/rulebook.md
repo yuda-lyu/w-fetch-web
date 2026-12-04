@@ -21,6 +21,21 @@
 | 瀏覽器啟動點全集（R-PW-WIRING） | `rg -n "wpw\.(launchChromium\|launchChromiumPersistent)\(" src` | 1：`src/runPlaywright.mjs` 之 `_runOnce`（無頭、有頭兩階以 `cfg.launch` 區分）。接線測試 `unit-playwrightWiring` 逐階斷言；逐點變異（改回不經 wpw 之寫法）見經驗八 |
 | jsdom 使用站點全集與其接線（R-JSDOM-QUIET：解析不執行 script、不載子資源、不寫呼叫端 console） | `rg -c "new JSDOM\(" src`；`rg -c "new VirtualConsole\(\)" src`；`rg -c "^\s*(runScripts\|resources\|pretendToBeVisual)\s*:" src`（防空集合：把 `src/parseArticle.mjs` 之 `virtualConsole` 選項去掉之副本，第二條須減為 0） | 1／1／0（2026-11-14，jsdom 31.0.0；站點為 `src/parseArticle.mjs` 之 `new JSDOM`）。接線測試 `unit-parseArticle` 之「src內jsdom使用站點之接線」兩案由程式碼取得站點全集、逐點斷言（新增站點先紅）；逐點變異（去掉 `virtualConsole`；加 `resources:'usable'`）見經驗九。**日後若為任一站點設 `runScripts`／`resources`，須重新決定哪些 jsdomError 要轉印，並重跑經驗九之等價比對** |
 
+**R-OPT-READ（呼叫端 opt 一律經 `src/getOpt.mjs`；2026-12-05）**
+
+- 讀鍵用 `getOptBool／PInt／P0Int／Port／Str／Arr／Obj／Fun`（內部為 wsemi `getOptReader`：一般物件、自有屬性、讀取拋錯視為未給、`debug` 警告）；轉傳複本用 `copyOpt`，**不得** `opt.x`、`opt?.x`、`{ ...opt }`。埠號用 `getOptPort`（1～65535），其餘整數類上限為計時器上限。
+- 盤點：`rg -n "opt\??\.[A-Za-z_]+|\.\.\.opt\b" src` 扣除註解／JSDoc 只餘 1 行（`runCamofoxAttempt` 之 `_fetchTimeout` 內部 fetch 設定，非呼叫端 opt）。
+- 不在範圍：使用端掛點物件（adapter、判識器）之屬性讀取——見三之「掛點物件讀取拋錯」。
+- 守門：`test/unit-getOpt`、`unit-optContract`、`api-camofoxAttempt` 之 port 接線案。
+
+**R-DIAG-MASK（含憑證之路徑輸出前遮罩；2026-12-05，使用端裁示只修含憑證之路徑）**
+
+- 範圍：網址帳密與 `password／token／secret／api_key` 類鍵值（wsemi `maskDiagText` 內建樣式，不另加清單）；curl 錯誤含整行命令、Playwright 導航錯誤含網址、轉址提取與內網複驗之網址、重試退避訊息、例外訊息。
+- 例外值轉訊息一律 `src/errText.mjs`（wsemi `getErrorMessage`＋固定退路＋`maskDiagText`），不寫 `err.message || String(err)`。
+- 不遮：結果之 `url`／`finalUrl` 資料欄；adapter 自報之 `message`（`adapterContract` 保留原值；只在印出時遮）；`key=`、`sig=` 等非內建鍵名。
+- 盤點：`rg -n "\.message \|\| String|String\(err\)" src` 只得 `errText.mjs` 之註解；`rg -n "errText\((err|lastErr)\)" src` 得 10 站；`rg -n "maskDiagText\(" src` 得 6（含 `errText` 本體）；`rg -n "console\.(log|warn|error)\(|process\.stderr\.write\(" src` 扣除 JSDoc 範例之活站點須逐一判定「遮罩／固定詞彙」（現 10 站）。
+- 守門：`test/unit-diagMask`、`unit-playwrightWiring`（假瀏覽器段）、`api-camofoxAttempt`。
+
 **R-DATE-WSEMI（日期處理用 wsemi，不自寫曆法運算；2026-12-04）**
 
 - 本地時間字串取自 wsemi（`now2str`），不以 `getFullYear`／`getMonth`／`padStart` 等自行組字；時間戳之擁有者仍只有 `src/fetchedAt.mjs`。
@@ -28,7 +43,7 @@
 - 本套件不宣告 `dayjs`（由 `wsemi` 之相依提供），亦不直接匯入。
 - 盤點：`rg -l "\b(toISOString|toLocale(Date|Time)?String|DateTimeFormat|getFullYear|getMonth|getDate|getHours|getMinutes|getSeconds|dayjs|now2str|now2strp|nowms2str|nowms2strp|nowDay2str|genClockTZ)\b" src` 只得 `src/fetchedAt.mjs`；`rg -n "from ['\"]dayjs" src test toolg` 與 `rg -n "\"dayjs\"" package.json` 皆 0 行。守門：`test/unit-fetchedAtContract.test.mjs`「src內不得有第二處時間戳實作」（以同一組識別字比對 `src` 含子資料夾之 `.mjs`／`.js`／`.cjs`，命中清單恰為本模組；含註解中之字樣，寧可多報）與「fetchedAt.mjs不以本地欄位自行組字」。
 - 語意：`fetchedAt`（`fetchWeb`）為**執行環境之本機時間**，隨主機時區是刻意的契約；測試以 node 子行程之 `env.TZ` 指定時區並斷言 `getTimezoneOffset()` 已生效（不用 shell 之 `TZ=` 前綴）。取值時機之測試比牆鐘字面值，不把無偏移之字串解析回時刻（夏令回撥之重複時段會解錯）。
-- 已知限制（不在本套件處理）：`now2str` 經共用之 `dayjs` 格式化，使用端於同一實例啟用 `preParsePostFormat` 外掛並全域設阿拉伯等語系時，輸出之數字隨語系；只啟用語系、不啟用該外掛則不受影響。已回饋 wsemi。
+- `now2str` 自 wsemi 1.9.98 起不經 `dayjs`（原「使用端啟用 `preParsePostFormat` 外掛時數字隨語系」之限制已消除）；年份超出 0000～9999 時回 `''`，`fetchedAtLocal` 亦回 `''`、不拋錯（本函數在彙整結果時呼叫，拋錯即使 `fetchWeb` reject）。
 
 **R-TEST-BROWSER（預設測試不得啟動安裝版或完整版瀏覽器；2026-12-04）**
 
@@ -58,7 +73,8 @@
 | 內建 adapter 清單之取捨 | 3：可逐站覆寫／整份停用（`useDefaultAdapters:false`）／剔除某一個（停用後以匯出之 `defaultAdapters` 過濾） | `fetchWeb.mjs` 組合 adapters 處 |
 | 解析路徑 | 3：Readability／內建 adapter／使用端 adapter | `parseArticle` ＋ `findAdapter` |
 | 重試結果 | 3：成功／可重試失敗／不可重試失敗 | `withRetry` 之 `retryable` |
-| 選項邊界 | 型別不符／0／負數／數字字串／Infinity／超過計時器上限 | `getOpt.mjs` 兩層檢核 |
+| 選項邊界 | 型別不符／0／負數／十進位數字字串／十六進位等／Infinity／超過計時器上限／超出埠號範圍／包裝物件 | `getOpt.mjs`（`getOptReader`：`use:'timer'`／`'port'`） |
+| opt 本身與取值 | 未給／一般物件（含無原型）／類別實例與繼承鍵／已撤銷之 Proxy／取值器拋錯 | `getOpt.mjs` 與 `unit-optContract` |
 | 執行環境 | Chrome 有無／camofox 有無／CI／有頭可用／瀏覽器引擎（headless shell 或明示之安裝版） | `test/tools/env.mjs`＋`hasChrome`（2026-11-13 起以 `wpw.findSystemChrome` 只判存在，不啟動瀏覽器；只在明示用安裝版時查） |
 | 瀏覽器啟動之拒絕（經 w-playwright） | 5：正常／`PWDEBUG` 為 inspector 值（E_ENV）／`SELENIUM_REMOTE_URL` 有值（E_ENV）／`playwright-core` 版本≠內附表（E_PW_VERSION）／`W_PLAYWRIGHT_LOGON_GUARD` 開且錯誤密碼次數≥1（E_LOGON_GUARD） | w-playwright README〈API〉之 code 表；本套件一律經 `_runOnce` 之 catch 轉為 `playwright-error`（仍依 `maxRetries` 重試） |
 
@@ -119,7 +135,11 @@
 | adapter 之挑選時機 | `src/fetchWeb.mjs` 之 `findAdapter` 呼叫處 | 計畫產生前一次；只取決於網址，與抓回之 HTML 無關。內容可能來自轉址後的別站，故 `parse` 另收 `meta.finalUrl` 供其自行判斷 |
 | 轉址旗標之最終值 | `src/runPlan.mjs` 之 `_runFetcher` | 取「計畫判定」與「呼叫端指定」之聯集，不是覆寫 |
 | 判識豁免之站台範圍 | adapter 之 `inspect` 欄（契約見 `adapterContract`） | 只做關不做開；`opt.inspect` 位階較高 |
-| 重試骨架與退避訊息 | `src/withRetry.mjs` | |
+| 重試骨架與退避訊息 | `src/withRetry.mjs` | 迴圈本身經 wsemi `pmRetry`；本檔只宣告次數、退避、何時重試與訊息 |
+| 呼叫端 opt 之讀取與轉傳複本 | `src/getOpt.mjs` | R-OPT-READ |
+| 例外值轉對外訊息（取訊息＋遮罩） | `src/errText.mjs` | R-DIAG-MASK |
+| 合成 HTML 之符號轉義 | `src/escHtml.mjs` | `snapshotToHtml`、`extractPageContent`、`fetchMsn` 共用；`useNamedReferences` 使 `estimateVisibleText` 以一字計撇號 |
+| Camofox 行程樹終止與就緒等待 | `src/runCamofoxAttempt.mjs`（wsemi `execProcessKillPid`、`waitFun` `timeoutMs`） | 不自寫 `taskkill`／行程群組訊號／輪詢迴圈 |
 | 抓取器註冊表 | `src/runPlan.mjs` 之 `FETCHER_BY_KEY` | 四套命名的唯一交會點 |
 | 測試環境開關 | `test/tools/env.mjs` | `hasChrome` 例外，留在自己的檔（理由見該檔）。含 `WFETCHWEB_REAL_CHROME`、`WFETCHWEB_REAL_CHROME_HEADED`（R-TEST-BROWSER） |
 | 測試不得啟動安裝版瀏覽器之守門 | `test/tools/browserGuard.mjs` | 判定（`judgeLaunch`、`isShellLaunch`）與回報（使案例失敗）一處決定；`noBrowser` 匯入即生效 |
@@ -188,7 +208,10 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 | **camofox 不可並發** | 固定埠 19377，就緒探測不驗證 server 身分。已文件化於 `fetchWebByCamofox`／`fetchWeb` JSDoc 與 README；需並行時須給不同 `port` |
 | 2 個 pending 測試 | camofox 未安裝分支（已安裝機器不適用）、真實瀏覽器測試（需 `WFETCHWEB_TEST_CAMOFOX=1`），皆為環境相依 |
 | `postNavigationWaitMs` 兩階不同值 | headless 3000／headed 5000，差異自初版即存在且未見記錄，兩數字未經量測；已於註解標明而非編造理由 |
-| Linux `killProcessTree` | 只有 stub 測試，未在真 Linux 主機執行過 |
+| Linux `killProcessTree` | 經 `execProcessKillPid`（ps 之 ppid 樹、SIGKILL），本套件未在真 Linux 主機執行過；server 先行結束而子孫已改掛他行程者不在樹內 |
+| 掛點物件讀取拋錯 | 使用端 adapter／判識器之屬性取值器拋錯、判識器 `message` 函數拋錯，仍使 `fetchWeb` reject（`findAdapter`／`inspectHtml`／`isValidAdapter` 在錯誤邊界外讀取；2026-12-05 以替身實測，修前即然）。待裁示 |
+| camofox 之當機遙測 | `@askjo/camofox-browser` 預設開啟當機遙測（連第三方端點），本套件 spawn server 時沿用 `process.env`、不另關閉；安裝方設 `CAMOFOX_CRASH_REPORT_ENABLED=false` 即關。測試由 `test/tools/env.mjs` 關閉（匯入該模組者之子行程沿用）。是否由套件預設關閉：待裁示 |
+| 遮罩之涵蓋 | R-DIAG-MASK 之外之查詢參數名（`key`、`sig` 等）、百分比編碼之巢狀網址（`url=https%3A%2F%2Fu%3Apw%40…`）不遮；wsemi 無 opt 增鍵名之外之簡便宣告法，需要時以 `opt.patterns` 另議 |
 | **camofox 階取不到 HTTP 狀態** | 其 snapshot 回應無目標頁之狀態碼（但**有** `url`，故 `finalUrl` 四階皆可填）。故四階中僅此階無 HTTP 狀態檢核——限制來自上游 API 而非本套件疏漏 |
 | playwright 之狀態檢核只看首次導航 | 頁面內 JS 轉址後之最終頁狀態不在該 Response 內。要涵蓋須掛 `page.on('response')` 逐一比對，成本與收益不成比例，暫不做 |
 | **不追蹤內容的最終網址** | curl 帶 `-L`、`navigateWithRedirectWait` 刻意等網址離開原 host，但兩者回傳之 `url` 皆為請求值（`page.url()` 全專案只出現於一則 JSDoc 範例）。複審指出這已在傷害既有的以網址為鍵者（adapter 可能被餵到別站的 HTML、JSDOM base url 錯），且是任何「以網址為鍵」方案的硬前置。**取得方式不難（curl `%{url_effective}`、`page.url()`），本輪未做是因排序在四個必修缺陷之後** |
@@ -226,6 +249,8 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 | 2026-11-14（jd-fw2） | `jsdom` 由 `^30.1.3` 升至 `31.0.0`（major）；`parseArticle` 之 `new JSDOM` 改傳不轉印之 `virtualConsole` | 依使用者 2026-11-09 之升級原則（新版滿冷卻期且調研無疑慮即升，破壞性更新連動調適）。**等價比對**（88 個輸入：既有測試輸入 12、合成 script／style／style 屬性／大型／畸形 66〔含 13 種邊界輸入〕、真實頁面 10；修前＝HEAD 之 src 加鎖定樹 jsdom 30.1.3，修後＝31.0.0）：`parseArticle` 對外輸出（success／reason／message／title／content）差 **1／88**——`style="DISPLAY:NONE"`（屬性名大寫）此前被判無效而元素「可見」，31 起正確判為隱藏，Readability（只讀 `node.style.display/visibility`）據此少取該區塊，**與瀏覽器一致，屬解析改善，不調適**，已寫入 README 並以測試鎖定；其餘 87 項輸出逐字相同。**須調適者 1 項**：31 起每個無法解析之樣式表經預設 virtualConsole 在呼叫端 `console.error` 印一行「Could not parse CSS stylesheet」（30.x 靜默；實測一個括號不成對、宣告未結束之樣式表，每解析一次印 4 行），故改傳 `new VirtualConsole()`，行為回到升級前，安裝方不需配合。**未造成差異之 31 破壞性變更**：①解析改非同步、遇阻塞式 script 暫停——本套件未設 `runScripts`／`resources`，84 個可建構之輸入皆同步時與 settle 後元素數相同、零請求、阻塞點之後內容完整（建構子返回時 `document.readyState` 由 `loading` 變 `interactive`，無人讀取）；②CSS 引擎重寫之 computed style 差異——Readability 不呼叫 `getComputedStyle`；③canvas 後端改 `@napi-rs/canvas`——本套件不用。**連帶之傳遞相依**：parse5 8.0.1→8.1.0 使序列化時屬性值內之 `<`／`>` 轉義為 `&lt;`／`&gt;`（4／88 之 DOM 序列化位元組不同、1 個頁面之 Readability `content` HTML 不同）；`parseArticle` 只回傳 `textContent` 衍生之 `content`，故無外部影響。詳見經驗九 |
 | 2026-12-04（排程第 846 項） | `wsemi` 升至 `^1.9.97`；`fetchWeb` 之 `fetchedAt` 改取自 wsemi `now2str` | 日期處理用 wsemi 之日期函數、不自寫曆法運算（跨套件裁示，R-DATE-WSEMI）。格式與時區語意不變（本機時間 `YYYY-MM-DD HH:mm:ss`）。可觀察差異：①本機時鐘之年份未滿 1000 時現左補零至 4 位（原不補）；②使用端若於共用之 `dayjs` 啟用 `preParsePostFormat` 並設阿拉伯等語系，`fetchedAt` 之數字隨語系（原恆為 ASCII）；③隨 wsemi 升版，`isfun` 改以 `typeof` 判定，async generator 函數與已撤銷之函數 Proxy 現會通過 adapter／detector 掛點之函數檢核（此前拒收），async generator 當 `match` 時回傳之產生器物件恆為真值、對任何網址皆命中；依跨套件裁示不在本套件加擋。安裝方須配合：勿以 async generator 函數作掛點；以字串解析 `fetchedAt` 且設有上述 dayjs 外掛者須自行處理在地化數字 |
 
+| 2026-12-05（排程第 896 項） | `wsemi` 升至 `^1.9.102`；opt 讀取改 `getOptReader`（含轉傳複本、埠號範圍）；`url` 欄以 `cstr`；失敗訊息與過程訊息遮憑證；`useShowLog:false` 及於重試層、snapshot 與點擊訊息；Camofox 清理改 `execProcessKillPid`、就緒等待改 `waitFun`；重試迴圈改 `pmRetry`；合成 HTML 轉義改 `htmlEncode`（`onlySymbols`）；格隆匯反轉義順序、`timeoutMs` 大值之 curl 引數與子行程逾時修正；`fetchedAt` 隨 wsemi `now2str` | 逐項「原本／現在／安裝方須配合」見 README〈Breaking changes〉與各改動處註解。理由：自寫寫法有靜默出錯之行為（取值器拋錯使「不 reject」失效、log 洩露網址帳密、`useShowLog:false` 照印、大值逾時立即終止 curl、清理閃出視窗） |
+
 ## 五、驗證慣例
 
 - 覆蓋率：`npm run cov`。報表分「整行未執行」與「行內分支未覆蓋」——
@@ -233,5 +258,7 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 - 覆蓋率原始資料須**逐 process 計算後取聯集**：測試會 spawn 子行程，跨份混算會得出錯誤數字。
 - 新增 `src/` 模組時一併建同名測試檔；共用核心（被多處 import 者）尤其不可只靠整合測試覆蓋。
 - **需瀏覽器之測試**（2026-12-04 起，R-TEST-BROWSER）：需瀏覽器者只有 5 檔——`api-fetchWebByPlaywrightHeadless`、`api-httpStatus`、`api-fetcherRetry`、`api-requestIdentity`、`api-fetchWebByPlaywrightHeadFlow`；每檔經 `sharedChrome` 至多啟動一次並以末案斷言之（含所用引擎）。預設引擎為 headless shell；`WFETCHWEB_REAL_CHROME=1`（有頭另加 `WFETCHWEB_REAL_CHROME_HEADED=1`）改用安裝版 Chrome——明示開啟時跑之前後讀目前使用者之錯誤密碼次數（增加即停）。其餘檔不啟動瀏覽器（以「封鎖 playwright 匯入」之掛鉤實測確認，見經驗八）。
-- **改動範圍 → 測試檔**（本套件無 e2e）：瀏覽器啟動（`runPlaywright`、`fetchWebByPlaywright*` 之 `cfg.launch`）→ `unit-playwrightWiring` ＋ 上列 5 檔；`test/tools/sharedChrome.mjs`、`hasChrome.mjs`、`guardFacts.mjs` → 上列 5 檔＋`unit-playwrightWiring`；`test/tools/browserGuard.mjs`、`noBrowser.mjs`、`importGraph.mjs`、`env.mjs` → `unit-browserGuard`＋上列 5 檔＋全部非瀏覽器測試；`jsdom`／`@mozilla/readability` 升版或 `src/parseArticle.mjs` → `unit-parseArticle`＋全部非瀏覽器測試（Readability 路徑被 `api-fetchWeb`、`api-finalUrl`、`unit-escalation`、`unit-fetchWebDispatch` 等多檔經 `parseArticle` 走到），另依經驗九重跑修前／修後等價比對；其餘依上方盤點表各規則之測試；`src/fetchedAt.mjs` → `unit-fetchedAtContract`＋全部非瀏覽器測試；`wsemi` 升版 → 全部非瀏覽器測試，並比對 `src` 匯入之函數於新舊版之相對匯入封閉集（有程式改動者逐一判讀）。
+- **改動範圍 → 測試檔**（本套件無 e2e）：瀏覽器啟動（`runPlaywright`、`fetchWebByPlaywright*` 之 `cfg.launch`）→ `unit-playwrightWiring` ＋ 上列 5 檔；`test/tools/sharedChrome.mjs`、`hasChrome.mjs`、`guardFacts.mjs` → 上列 5 檔＋`unit-playwrightWiring`；`test/tools/browserGuard.mjs`、`noBrowser.mjs`、`importGraph.mjs`、`env.mjs` → `unit-browserGuard`＋上列 5 檔＋全部非瀏覽器測試；`jsdom`／`@mozilla/readability` 升版或 `src/parseArticle.mjs` → `unit-parseArticle`＋全部非瀏覽器測試（Readability 路徑被 `api-fetchWeb`、`api-finalUrl`、`unit-escalation`、`unit-fetchWebDispatch` 等多檔經 `parseArticle` 走到），另依經驗九重跑修前／修後等價比對；其餘依上方盤點表各規則之測試；`src/fetchedAt.mjs` → `unit-fetchedAtContract`＋全部非瀏覽器測試；`wsemi` 升版 → 全部非瀏覽器測試，並比對 `src` 匯入之函數於新舊版之相對匯入封閉集（有程式改動者逐一判讀）；`src/getOpt.mjs` → `unit-getOpt`＋`unit-optContract`＋全部非瀏覽器測試；`errText`／遮罩站點 → `unit-diagMask`＋`unit-playwrightWiring`＋`api-camofoxAttempt`；`escHtml`／`parseGelonghui` → `unit-escapeContract`＋`unit-snapshotToHtml`＋`unit-extractPageContent`＋`unit-builtinAdapters`＋`unit-builtinAdapterMsn`；`runCamofoxAttempt` → `unit-runCamofoxAttempt`＋`api-camofoxAttempt`＋`api-fetchWebByCamofoxFlow`；`withRetry` → `unit-withRetry`＋`api-fetcherRetry`。
+- **假瀏覽器案例只放在 `unit-playwrightWiring`**（`setBrowserTypeForTest` 之使用者清單由 `unit-browserGuard` 守門）；需「瀏覽器啟動被拒」而不放假瀏覽器者，設 `PWDEBUG` 令 w-playwright 於呼叫 BrowserType 前拒絕。
+- **行程樹終止之測試，孫行程須 `detached`**：Windows 上非 detached 之子行程隨父行程結束（libuv job），只殺父行程也會帶走它而驗不出（`test/tools/camofoxScriptServer.mjs`）。
 - 派工禁止啟動安裝版瀏覽器時直接跑 `npm test` 即可（2026-12-04 起，R-TEST-BROWSER），不需任何預載擋法，亦不得設上述明示開關。

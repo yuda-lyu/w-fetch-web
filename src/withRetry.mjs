@@ -1,21 +1,24 @@
-import delay from 'wsemi/src/delay.mjs'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import getRetryWaitMs from './getRetryWaitMs.mjs'
 
 
 /**
  * 以線性退避重試單次嘗試函數，直到成功或次數用盡
  *
- * 三個抓取器的重試骨架原本各寫一份（含退避訊息共四處），本函數為其唯一實作。
+ * 三個抓取器的重試骨架原本各寫一份（含退避訊息共四處），本函數為其唯一實作；重試迴圈經wsemi之pmRetry，
+ * 本函數只宣告本套件之政策（次數、退避、何時重試、退避訊息）。
  *
  * 單次嘗試函數回傳`{ok:true,...}`表示成功，回傳`{ok:false,...}`表示失敗；
  * 失敗時以`retryable:false`表示該錯誤不應重試（如HTTP 4xx、內容過短），
- * 未指定則視為可重試。抓取器自身的欄位（httpCode、html等）原樣帶回，本函數不解讀
+ * 未指定則視為可重試。抓取器自身的欄位（httpCode、html等）原樣帶回，本函數不解讀。
+ * 單次嘗試函數拋錯者不重試，原錯誤外拋
  *
  * @param {Function} attemptFn 輸入單次嘗試async函數，簽章為(attempt)，回傳{ok,retryable,message,...}
  * @param {Object} cfg 輸入設定物件
  * @param {Integer} cfg.maxRetries 輸入最大重試次數整數，含初始共執行maxRetries+1次
  * @param {String} cfg.tag 輸入退避訊息之來源標籤字串
- * @param {Boolean} [cfg.useShowLog=true] 輸入是否輸出退避訊息布林值，預設true
+ * @param {Boolean} [cfg.useShowLog=true] 輸入是否輸出退避訊息布林值，預設true；訊息中之網址帳密與token類參數以***遮罩
  * @returns {Promise} 回傳Promise，resolve回傳單次嘗試函數之最後結果並附加attempts實際執行次數
  * @example
  *
@@ -44,31 +47,29 @@ async function withRetry(attemptFn, cfg) {
     let tag = cfg.tag
     let useShowLog = cfg.useShowLog !== false
 
-    let r = null
-    for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-
-        r = await attemptFn(attempt)
-
-        if (r.ok) {
-            return { ...r, attempts: attempt }
-        }
-
-        //不可重試之錯誤, 或次數已用盡: 直接回最後結果
-        if (r.retryable === false || attempt > maxRetries) {
-            return { ...r, attempts: attempt }
-        }
-
-        //退避訊息之唯一實作處; detail由抓取器提供, 未給時取其錯誤訊息
-        let ms = getRetryWaitMs(attempt)
-        if (useShowLog) {
-            let detail = r.logDetail || ('error: ' + (r.message || 'unknown'))
-            process.stderr.write(`[${tag}] ${detail}，等 ${ms}ms 後重試 (${attempt}/${maxRetries})\n`)
-        }
-        await delay(ms)
+    let attempts = 0
+    let fun = (attempt) => {
+        attempts = attempt
+        return attemptFn(attempt)
     }
 
-    //maxRetries由getOptP0Int保證為非負整數, 故迴圈必於內部回傳; 此行為型別完整性之防線
-    return { ...r, attempts: maxRetries + 1 }
+    let r = await pmRetry(fun, {
+        maxAttempts: maxRetries + 1,
+        delayMs: getRetryWaitMs,
+
+        //成功與不可重試之失敗即停; 拋錯者不重試(pmRetry原樣外拋)
+        shouldRetry: (o) => o.status === 'fulfilled' && !o.value.ok && o.value.retryable !== false,
+
+        //退避訊息之唯一實作處; detail由抓取器提供, 未給時取其錯誤訊息。常含網址, 故遮罩後輸出
+        onRetry: (o, attempt, ms) => {
+            if (useShowLog) {
+                let detail = o.value.logDetail || ('error: ' + (o.value.message || 'unknown'))
+                process.stderr.write(`[${tag}] ${maskDiagText(detail)}，等 ${ms}ms 後重試 (${attempt}/${maxRetries})\n`)
+            }
+        },
+    })
+
+    return { ...r, attempts }
 }
 
 

@@ -224,6 +224,16 @@ describe('內建msn adapter', function() {
             assert.strict.deepEqual(r, rr)
         })
 
+        it('回應非JSON時訊息指出非JSON, 與非物件者分開', async function() {
+            let r = []
+            for (let html of ['not json', '[1,2]']) {
+                let t = await fetchMsn(URL_MSN, { _fetchers: { curl: mkCurl({ status: 'success', html, method: 'curl' }) } }, ctx)
+                r.push(t.message)
+            }
+            let rr = ['msn: api response is not JSON', 'msn: api response is not an object']
+            assert.strict.deepEqual(r, rr)
+        })
+
         it('ctx不合法時不發請求', async function() {
 
             //內建之 match 命中時必帶 id, 但 fetchMsn 對外匯出、可配呼叫端自己的 match 使用, 故仍檢核

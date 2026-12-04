@@ -1,5 +1,7 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import cstr from 'wsemi/src/cstr.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import isValidUrl from './isValidUrl.mjs'
 import inspectHtml from './inspectHtml.mjs'
 import defaultAdapters from './defaultAdapters.mjs'
@@ -9,7 +11,7 @@ import findAdapter from './findAdapter.mjs'
 import { finalize } from './finalizeResult.mjs'
 import { extractRedirectTarget } from './routeByUrl.mjs'
 import { MAX_REDIRECT_DEPTH, METHOD_AUTO } from './constants.mjs'
-import { getOptStr, getOptBool, getOptArr, getOptP0Int } from './getOpt.mjs'
+import { getOptStr, getOptBool, getOptArr, getOptP0Int, copyOpt } from './getOpt.mjs'
 
 
 /**
@@ -31,7 +33,7 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int } from './getOpt.mjs'
  * 需要並行時須為每個呼叫指定互不相同的opt.port；方法①②③則無此限制
  *
  * @param {String} url 輸入待抓取網址字串
- * @param {Object} [opt={}] 輸入設定物件，其餘鍵值會轉傳給實際執行抓取之函數，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，其餘鍵值會轉傳給實際執行抓取之函數，預設{}。須為一般物件且只讀自有屬性，非預期之值或讀取拋錯者視為未給而採預設(整數類收十進位數字字串)
  * @param {String} [opt.method='auto'] 輸入指定抓取方法字串，可為'auto'、'curl'、'playwright'、'playwright-headed'、'camofox'，'auto'代表自動階梯升級，預設'auto'。本選項塑形的是「要爬的時候用哪一種爬法」，不影響adapter之fetch掛點是否執行（後者回答的是「這次要不要爬」）
  * @param {Boolean} [opt.parse=true] 輸入是否以Readability解析出文章標題與內文布林值，false時直接回傳原始HTML，預設true
  * @param {Array} [opt.adapters=[]] 輸入站台adapter物件陣列，用於覆寫特定站台之取得、判識與解析方式，預設[]。形狀為{id,match,fetch,parse,inspect,fallback}，三個掛點分屬管線的三個階段且各自獨立：fetch取代爬取（呼叫端有官方API、快取或已登入session時）、inspect為false表此adapter命中時不做原始內容判識、parse覆寫解析；fallback為false表此adapter階失敗時（fetch失敗、被判識擋下或解析未取得足量正文）不落回階梯，以該階之reason收攤。parse另收第四參數meta（含requestUrl、finalUrl、httpCode、method、contentKind），供其分辨內容實際來自哪裡；其完整契約（輸入形狀、輸出檢核、錯誤邊界）以src/adapterContract.mjs為唯一事實來源。使用端adapters排於內建adapters(gelonghui、bloomberg、msn)之前，同網域以先命中者勝出，故可逐站覆寫之
@@ -39,7 +41,7 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int } from './getOpt.mjs'
  * @param {Array} [opt.detectors=[]] 輸入使用端判識器物件陣列，用於補充內建判識器所不涵蓋之攔阻頁形態（如中文與其他語系之挑戰頁），排於內建之前故優先命中，預設[]。形狀為{type,message,test}，其完整契約以src/detectorContract.mjs為唯一事實來源
  * @param {Boolean} [opt.inspect=true] 輸入是否以inspectHtml對抓取結果做原始內容判識布林值，預設true。關閉後不因判定為挑戰頁或空內容而升級。此為**整次呼叫**之總開關；若只想豁免特定站台，改以該站台adapter之inspect:false表達，範圍較精確且不必在呼叫端重寫一次網址判斷
  * @param {Object} [opt._fetchers=null] 輸入置換抓取函數之物件，僅供測試使用，鍵可為'curl'、'playwrightHeadless'、'playwrightHead'、'camofox'，值為與對應fetchWebByXxx同簽章之函數，未給之鍵沿用實際實作，預設null
- * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示階梯升級過程訊息布林值，預設true
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值(階梯升級與各抓取函數之重試、snapshot重取、驗證點擊訊息)，預設true；過程訊息與失敗結果之message中，網址帳密與token類參數以***遮罩
  * @param {Integer} [opt.maxRetries=5] 輸入各抓取函數失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,fetchedAt,attempts}，本函數不會reject
  * @example
@@ -74,8 +76,9 @@ async function fetchWeb(url, opt = {}) {
 
     //check url
     //須於此攔截無效網址, 否則auto模式會空跑完4種抓取方法才逐一失敗
+    //url欄以cstr轉字串, 理由見getUrlErrorResult
     if (!isestr(url)) {
-        return finalize(String(url), { success: false, reason: 'invalid-url', message: 'url is required (string)' }, [])
+        return finalize(cstr(url), { success: false, reason: 'invalid-url', message: 'url is required (string)' }, [])
     }
     if (!isValidUrl(url)) {
         return finalize(url, { success: false, reason: 'invalid-url', message: 'invalid url (must be http/https)' }, [])
@@ -115,10 +118,11 @@ async function fetchWeb(url, opt = {}) {
     if (method === METHOD_AUTO && depth < MAX_REDIRECT_DEPTH) {
         let target = extractRedirectTarget(url)
         if (target) {
+            //過程訊息遮罩網址帳密與token類參數(提取出之目標網址常帶之)
             if (useShowLog) {
-                console.log('[fetchWeb] redirect param extracted → ' + target)
+                console.log('[fetchWeb] redirect param extracted → ' + maskDiagText(target))
             }
-            return fetchWeb(target, { ...opt, _depth: depth + 1 })
+            return fetchWeb(target, copyOpt(opt, { _depth: depth + 1 }))
         }
     }
 

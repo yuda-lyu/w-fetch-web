@@ -1,7 +1,10 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
+import j2o from 'wsemi/src/j2o.mjs'
 import fetchWebByCurl from './fetchWebByCurl.mjs'
 import fetcherOf from './fetcherSeam.mjs'
+import escHtml from './escHtml.mjs'
+import errText from './errText.mjs'
 
 
 //MSN 內建 adapter：網址比對與 fetch 掛點
@@ -86,16 +89,6 @@ function matchMsn(url) {
 }
 
 
-//HTML 轉義, 供標題放入重組之文件
-function _esc(s) {
-    return String(s)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-}
-
-
 //內容 API 回應形狀不合預期時之失敗結果
 function _miss(message) {
     return { status: 'error', reason: 'adapter-fetch-miss', message: 'msn: ' + message }
@@ -143,7 +136,7 @@ async function fetchMsn(url, opt, ctx) {
         r = await curl(API_BASE + ctx.id, opt)
     }
     catch (err) {
-        return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + (err?.message || String(err)) }
+        return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + errText(err) }
     }
 
     //抓取失敗(含 410 內容不存在、400 等)原樣帶回其歸因, 不改寫——那是抓取層已登記之值域
@@ -151,13 +144,11 @@ async function fetchMsn(url, opt, ctx) {
         return { status: 'error', reason: r?.reason || 'unknown', message: 'msn api: ' + (r?.message || 'request failed') }
     }
 
-    let data
-    try {
-        data = JSON.parse(r.html)
-    }
-    catch {
+    let rj = j2o(r.html, { returnWithStateAndMsg: true })
+    if (rj.state === 'error') {
         return _miss('api response is not JSON')
     }
+    let data = rj.msg
 
     if (!isobj(data)) {
         return _miss('api response is not an object')
@@ -171,8 +162,8 @@ async function fetchMsn(url, opt, ctx) {
     }
 
     let title = isestr(data.title) ? data.title : ''
-    let html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _esc(title) + '</title></head>' +
-        '<body><article><h1>' + _esc(title) + '</h1>' + data.body + '</article></body></html>'
+    let html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escHtml(title) + '</title></head>' +
+        '<body><article><h1>' + escHtml(title) + '</h1>' + data.body + '</article></body></html>'
 
     return { status: 'success', html, contentKind: 'synthesized' }
 }

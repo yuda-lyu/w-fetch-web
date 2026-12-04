@@ -5,6 +5,7 @@ import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import navigateWithRedirectWait from './navigateWithRedirectWait.mjs'
 import extractPageContent from './extractPageContent.mjs'
+import errText from './errText.mjs'
 import { getOptPInt, getOptP0Int, getOptBool } from './getOpt.mjs'
 import { getBrowserPageOptions } from './requestIdentity.mjs'
 import { checkHttpStatus } from './httpStatus.mjs'
@@ -68,7 +69,9 @@ async function _runOnce(url, opt, cfg, o) {
         return { ok: true, html, contentKind, extra, httpCode, finalUrl: page.url() }
     }
     catch (err) {
-        return { ok: false, message: err.message || String(err) }
+
+        //導航等錯誤之訊息常含完整網址, errText遮罩其中之憑證
+        return { ok: false, message: errText(err) }
     }
     finally {
         if (browser) {
@@ -120,12 +123,16 @@ async function runPlaywright(url, opt, cfg) {
     //maxRetries
     let maxRetries = getOptP0Int(opt, 'maxRetries', DEFAULT_MAX_RETRIES)
 
+    //useShowLog
+    let useShowLog = getOptBool(opt, 'useShowLog', true)
+
     //單次嘗試自行擁有browser之生命週期, 回傳前必定關閉。
     //不可把close放在重試迴圈之finally——finally晚於catch內之await delay,
     //會使失敗的browser在退避的3至15秒期間繼續存活
     let r = await withRetry(() => _runOnce(url, opt, cfg, { navTimeout, postWait, waitForRedirect }), {
         maxRetries,
         tag: cfg.logName,
+        useShowLog,
     })
 
     if (r.ok) {

@@ -1,4 +1,5 @@
 import estimateVisibleText from './estimateVisibleText.mjs'
+import escHtml from './escHtml.mjs'
 
 
 //可見文字低於此字數才啟動Shadow DOM穿透
@@ -11,12 +12,6 @@ let SHADOW_VISIBLE_THRESHOLD = 200
 
 //Shadow DOM取得之文字低於此字數視為無效, 仍回傳原HTML
 let SHADOW_MIN_CHARS = 50
-
-
-//轉義HTML特殊字元
-function _esc(s) {
-    return String(s).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
-}
 
 
 /**
@@ -90,8 +85,8 @@ async function extractPageContent(page) {
 
     //由Shadow DOM內文重組為簡易HTML
     let title = await page.title().catch(() => '')
-    let titleEsc = _esc(title || '')
-    let bodyEsc = _esc(shadow)
+    let titleEsc = escHtml(title || '')
+    let bodyEsc = escHtml(shadow)
     let synth = `<!DOCTYPE html><html><head><title>${titleEsc}</title></head><body><article>${bodyEsc.split(/\n+/).map((p) => `<p>${p}</p>`).join('\n')}</article></body></html>`
     return { html: synth, contentKind: 'synthesized' }
 }

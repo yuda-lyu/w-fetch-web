@@ -350,3 +350,17 @@ API 組出來的 HTML 來源已知，那些猜測對它只剩誤判一個方向�
   兩者須一併指定，並以一案驗「子行程解析不到安裝版」。上節以預載模組在行程內改 `process.env` 之作法不受此影響。
 - **`playwright-core` 之 `childProcess.spawn` 為即時取值**（打包時以 getter 轉出），事後替換 `require('child_process').spawn` 即攔得到；`promisify(execFile)` 靠自訂符號，包裝時須一併包。
 - **驗「不得啟動」時另鋪一層獨立安全網**（預載、先於測試包裝 `child_process`、拒絕並記錄 chrome／msedge）：守門本身有錯或做變異時，不致真的啟動。
+
+## 十二、清理、遮罩、opt 讀取與自寫寫法改用 wsemi（2026-12-05，排程第 896 項）
+
+- **「不 reject」之入口要把呼叫端值走過的每條路都列出來**：除了「讀值拋錯」，另有「值當物件鍵查表」（`method:'constructor'` 取到原型函數）、
+  「呼叫端回呼之第二個呼叫點」（判識器 `test` 有錯誤邊界、`message` 沒有）、「子行程 `error` 事件」（`spawn` 之 `ENOENT` 非同步發出，未監聽即整個行程崩潰，比 reject 更重）。
+  本輪自審只看「讀值拋錯」，後三者由外審指出或其後同類盤查才發現。
+- **使用端 camofox server 預設開啟當機遙測**：以無效埠號起真實 server 時它當機並嘗試連第三方端點（本輪由離線守門擋下，未出機）。會起真實第三方 server 之測試，
+  須先關其遙測開關（`CAMOFOX_CRASH_REPORT_ENABLED=false`，見 `test/tools/env.mjs`），並以離線守門驗證。
+- **行程樹終止之測試，孫行程須 `detached`**：Windows 上非 detached 之子行程隨父行程結束，只殺父行程也一併帶走，「整棵樹已終止」之案照樣綠。由變異（改成 `proc.kill()`）發現。
+- **遮罩網址用 `maskDiagText`（不給 secrets），不要用 `getDiagSecrets({urls})`**：後者為連線字串設計，整串網址與主機名皆列秘密，log 會整段變 `***`。
+- **轉義函式換成較大字元集時，要看下游以字面估算者**：`estimateVisibleText` 把實體換成空白，引號改成實體後緊鄰空白或位於首尾者少算，可見字數門檻之判定改變（合成內容先以 `unescQuotes` 還原）。
+- **Windows 版 curl 之 `--max-time` 上限為 2147482 秒**（2147483 即報參數錯）；`timeoutMs + 5000` 之子行程逾時另須夾在計時上限內。
+- **升版相依之回傳域改變**：`now2str` 於年份超出 0000～9999 回 `''`，呼叫端以 `split('T')[1].slice` 解析者拋錯；全套測試（有該界線案）當場紅。
+- **判斷檔案換行不要用 Git Bash 之 `grep -c $'\r$'`**：本機它對 LF 檔亦回報全部行為 CRLF；以位元組計（`od -c` 或讀入後數 `\r\n`）。

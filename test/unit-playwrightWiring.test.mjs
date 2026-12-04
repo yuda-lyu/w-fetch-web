@@ -3,6 +3,7 @@ import wpw from 'w-playwright'
 import fetchWebByPlaywrightHeadless from '../src/fetchWebByPlaywrightHeadless.mjs'
 import fetchWebByPlaywrightHead from '../src/fetchWebByPlaywrightHead.mjs'
 import fetchWeb from '../src/fetchWeb.mjs'
+import { VERIFY_SELECTORS, CF_FRAME_HOST } from '../src/challengeResources.mjs'
 import guardFacts from './tools/guardFacts.mjs'
 import './tools/noBrowser.mjs'
 
@@ -147,6 +148,173 @@ describe('瀏覽器啟動經w-playwright之接線', function() {
             t.message, //行為變更: 啟動失敗之message改為w-playwright之固定詞彙(不含Playwright原錯誤之命令列與路徑)
         ]
         let rr = [0, ['error', 'playwright-error', 1], 'unsupported environment: PWDEBUG']
+        assert.strict.deepEqual(r, rr)
+    })
+
+})
+
+
+//以假瀏覽器走完抓取流程: 錯誤訊息之憑證遮罩、useShowLog:false之過程訊息、有頭階模擬點擊之值域
+//替身之BrowserType回假browser(同為R-TEST-BROWSER之唯一替身接縫), 不啟動任何行程
+
+
+let CRED = 'https://u:pw-secret1@h.invalid/p?token=tk-secret1'
+let CRED_MASKED = 'https://***@h.invalid/p?token=***'
+
+
+//攔截console與stderr之全部輸出
+let capture = async (fn) => {
+    let out = []
+    let origs = { log: console.log, warn: console.warn, error: console.error }
+    let origWrite = process.stderr.write
+    let add = (...a) => {
+        out.push(a.join(' '))
+    }
+    console.log = add
+    console.warn = add
+    console.error = add
+    process.stderr.write = (s) => {
+        out.push(String(s))
+        return true
+    }
+    let r
+    try {
+        r = await fn()
+    }
+    finally {
+        Object.assign(console, origs)
+        process.stderr.write = origWrite
+    }
+    return { r, out: out.join('\n') }
+}
+
+
+//以假瀏覽器執行fn: mkPage回傳假page物件
+let withFakeBrowser = async (mkPage, fn) => {
+    let restore = wpw.setBrowserTypeForTest({
+        launch: async () => ({ newPage: async () => mkPage(), close: async () => {} }),
+    })
+    try {
+        return await fn()
+    }
+    finally {
+        restore()
+    }
+}
+
+
+//goto即拋錯之假page
+let pageGotoThrows = (message) => () => ({
+    addInitScript: async () => {},
+    goto: async () => {
+        throw new Error(message)
+    },
+    waitForTimeout: async () => {},
+})
+
+
+//帶驗證元件之假page: hit為'iframe'(模式A)或'frame'(managed challenge), 記錄滑鼠與等待
+let htmlFakePage = '<!DOCTYPE html><html><head><title>t</title></head><body><p>' + 'real text. '.repeat(40) + '</p></body></html>'
+let pageChallenge = (hit, rec) => () => ({
+    addInitScript: async () => {},
+    goto: async () => ({ status: () => 200 }),
+    waitForTimeout: async (ms) => {
+        rec.waits.push(ms)
+    },
+    waitForLoadState: async () => {},
+    mouse: {
+        move: async (x, y) => {
+            rec.moves.push([x, y])
+        },
+        click: async () => {},
+    },
+    locator: (sel) => ({
+        first: () => ({
+            count: async () => (hit === 'iframe' && sel === VERIFY_SELECTORS[0] ? 1 : 0),
+            boundingBox: async () => ({ x: 10, y: 20, width: 100, height: 40 }),
+        }),
+    }),
+    frames: () => (hit === 'frame' ? [{ url: () => 'https://' + CF_FRAME_HOST + '/x' }] : []),
+    viewportSize: () => ({ width: 1280, height: 720 }),
+    content: async () => htmlFakePage,
+    url: () => 'http://127.0.0.1:1/x',
+    title: async () => 't',
+})
+
+
+describe('假瀏覽器之抓取流程: 遮罩與過程訊息', function() {
+
+    this.timeout(60000)
+
+    it('導航錯誤之message遮罩網址帳密與token', async function() {
+        let t = await withFakeBrowser(pageGotoThrows('page.goto: net::ERR_X at ' + CRED), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false }))
+        let r = [t.reason, t.message]
+        let rr = ['playwright-error', 'page.goto: net::ERR_X at ' + CRED_MASKED]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('重試退避訊息遮罩', async function() {
+        let { out } = await capture(() => withFakeBrowser(pageGotoThrows('page.goto: net::ERR_X at ' + CRED), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 1 })))
+        let r = [out.includes('[fetchWebByPlaywrightHeadless]'), out.includes(CRED_MASKED), /secret\d/.test(out)]
+        let rr = [true, true, false]
+        assert.strict.deepEqual(r, rr, out)
+    })
+
+    it('useShowLog:false時重試退避訊息不輸出', async function() {
+        let { r: t, out } = await capture(() => withFakeBrowser(pageGotoThrows('boom'), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 1, useShowLog: false })))
+        let r = [t.attempts, out]
+        let rr = [2, '']
+        assert.strict.deepEqual(r, rr)
+    })
+
+    for (let [hit, label] of [['iframe', 'clicked verification iframe'], ['frame', 'clicked Cloudflare managed challenge checkbox']]) {
+
+        it(`有頭階點擊驗證元件(${hit}): useShowLog:false不輸出, 未給時照舊輸出`, async function() {
+            let rec = { moves: [], waits: [] }
+            let off = await capture(() => withFakeBrowser(pageChallenge(hit, rec), () => fetchWebByPlaywrightHead('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false })))
+            let on = await capture(() => withFakeBrowser(pageChallenge(hit, rec), () => fetchWebByPlaywrightHead('http://127.0.0.1:1/x', { maxRetries: 0 })))
+            let r = [off.r.verificationClicked, off.out, on.out.includes('[fetchWebByPlaywrightHead] ' + label)]
+            let rr = [true, '', true]
+            assert.strict.deepEqual(r, rr)
+        })
+
+    }
+
+    //滑鼠起點、中途點抖動與停頓時間之值域(與改用wsemi之randomRange、randomIntRange前相同)
+    it('有頭階模擬點擊之起點、中途點數、抖動量與停頓皆在原值域內', async function() {
+        let rec = { moves: [], waits: [] }
+        let bad = []
+        for (let i = 0; i < 40; i++) {
+            rec.moves.length = 0
+            rec.waits.length = 0
+            await withFakeBrowser(pageChallenge('iframe', rec), () => fetchWebByPlaywrightHead('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false, postNavigationWaitMs: 0 }))
+            let [sx, sy] = rec.moves[0]
+            let end = [60, 40] //boundingBox之中心
+            let mids = rec.moves.slice(1, -1)
+            let steps = mids.length
+            if (!(sx >= 100 && sx <= 300 && sy >= 500 && sy <= 600)) {
+                bad.push(['start', sx, sy])
+            }
+            if (!(steps === 2 || steps === 3)) {
+                bad.push(['steps', steps])
+            }
+            mids.forEach(([mx, my], k) => {
+                let ratio = (k + 1) / (steps + 1)
+                let dx = mx - (sx + (end[0] - sx) * ratio)
+                let dy = my - (sy + (end[1] - sy) * ratio)
+                if (!(Math.abs(dx) <= 15.000001 && Math.abs(dy) <= 10.000001)) {
+                    bad.push(['jitter', dx, dy])
+                }
+            })
+            //waits: [導航後等待, 各中途點停頓..., 點擊前停頓, 點擊後等待]
+            let pauses = rec.waits.slice(1, -1)
+            let last = pauses.pop()
+            if (!(pauses.length === steps && pauses.every((v) => v >= 80 && v <= 200) && last >= 50 && last <= 150)) {
+                bad.push(['waits', rec.waits])
+            }
+        }
+        let r = bad
+        let rr = []
         assert.strict.deepEqual(r, rr)
     })
 

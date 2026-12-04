@@ -18,7 +18,7 @@ describe('getUrlErrorResult', function() {
         let r = getUrlErrorResult(null, 'curl', 'now')
         let rr = {
             status: 'error',
-            url: 'null',
+            url: '', //url欄以cstr轉字串: 非字串非數字者為''
             message: 'url is required (string)',
             reason: 'invalid-url',
             method: 'curl',

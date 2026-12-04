@@ -7,8 +7,8 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.80（2026-12-04 核實；`package-lock.json` 根之 `version` 仍為 1.0.79） |
-| `wsemi` | `^1.9.97`（2026-12-04 由 1.9.95 升級）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
+| `package.json` 版本 | 1.0.81（`package-lock.json` 根之 `version` 亦為 1.0.81，2026-12-05 由 `npm i` 同步） |
+| `wsemi` | `^1.9.102`（2026-12-05 由 1.9.97 升級）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
 | 瀏覽器啟動 | 一律經 `w-playwright`（帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
 | `jsdom` | 31.0.0（宣告 `^31.0.0`；2026-11-14 由 30.1.3 升級，帳本四有逐項差異與判讀）。傳遞相依：`parse5` 8.1.0、新增 `bcp-47`／`bcp-47-match`／`parse5-parser-stream`(8.1.0) |
 | `@mozilla/readability` | 0.6.0 |
@@ -22,8 +22,20 @@
 | 四個抓取器之 `fetchedAt` | 內建 `toISOString`（ISO 8601 UTC 含毫秒）；wsemi 無此格式之函數 |
 | 其他日期運算 | 無（`src` 只另有以 `Date.now()` 計經過毫秒與組 session 鍵，非曆法運算） |
 | 測試 | `test/unit-fetchedAtContract.test.mjs` 15 案（6 時區子行程、年份至少 4 位、單一時鐘讀值、`fetchWeb` 彙整時取值、單一擁有者盤點）；子行程執行器 `test/tools/fetchedAtRunner.mjs` |
-| 已知缺口（未修） | 使用端於共用 `dayjs` 啟用 `preParsePostFormat` 並設阿拉伯等語系時 `fetchedAt` 數字隨語系（帳本 R-DATE-WSEMI，已回饋 wsemi） |
+| 年份範圍 | 超出 0000～9999 時 `fetchedAt` 為 `''`、不拋錯（wsemi `now2str` 行為）；`dayjs` 語系外掛不再影響 |
 | wsemi 升版之已知差異 | async generator 函數與已撤銷之函數 Proxy 現會通過 adapter／detector 掛點之函數檢核（帳本四之 2026-12-04 列；不另加擋） |
+
+## 呼叫端輸入、診斷輸出與清理（2026-12-05，排程第 896 項）
+
+| 項目 | 現況 |
+|---|---|
+| opt 讀取 | 一律經 `src/getOpt.mjs`（wsemi `getOptReader`；一般物件、自有屬性、讀取拋錯視為未給；埠號 1～65535）；轉傳用 `copyOpt`（帳本 R-OPT-READ） |
+| 入口「不 reject」 | 網址非字串以 `cstr`；`method` 只認自有鍵；判識器 `message` 拋錯保留命中判定；Camofox `spawn` 失敗回 `camofox-error` |
+| 診斷與對外訊息 | 含憑證之路徑遮罩（`src/errText.mjs`＋`maskDiagText`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
+| Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
+| 其他改用 wsemi | `pmRetry`（`withRetry`）、`htmlEncode` `onlySymbols`（`src/escHtml.mjs`，合成內容判識前以 `unescQuotes` 還原引號）、`j2o`、`cint`、`randomRange`／`randomIntRange`、`iseobj` |
+| 測試 | `unit-optContract`、`unit-diagMask`、`unit-escapeContract`、`api-camofoxAttempt`（假 server 腳本 `test/tools/camofoxScriptServer.mjs`）、`unit-playwrightWiring`（假瀏覽器段）、`unit-runCamofoxAttempt`、`unit-withRetry`、`unit-getOpt` |
+| 已知缺口（未修，待裁示） | ①使用端 adapter／判識器物件之屬性讀取拋錯、陣列疊代拋錯仍使 `fetchWeb` reject；②adapter 自報之 `message` 於結果不遮（只在印出時遮）；③百分比編碼之查詢參數名、`key=`／`sig=` 等不遮；④camofox 之當機遙測預設開啟，套件不代關（安裝方設 `CAMOFOX_CRASH_REPORT_ENABLED=false`）；⑤Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
 
 ## Readability 解析路徑（`src/parseArticle.mjs`）
 
@@ -47,6 +59,7 @@
 
 ## 最近一次驗證
 
+- 2026-12-05（排程第 896 項；`wsemi` 1.9.102）：`npm test`（經測試鎖，另掛離線守門預載）**670 passing／2 pending／0 failing**；pending 同前（camofox 環境相依 2 案）。終版連跑 5 次（含 `npm pack` 解開之目錄 1 次）皆同，新增與改動之 5 個測試檔連跑 20 次皆過；守門 0 筆非本機連線。瀏覽器只起 headless shell 與測試替身。本輪未建置 `dist`（以暫存建置冒煙），未提交、未發布。
 - 2026-12-04：`npm test`（不加任何預載擋法，經測試鎖）**604 passing／2 pending／0 failing**；pending 為 camofox 環境相依 2 案。瀏覽器行程只起 headless shell，安裝版 0 次，跑前跑後 Windows 錯誤密碼次數皆 0。
 - 2026-11-14：`WFETCHWEB_SKIP_HEADED=1 npm test`（經測試鎖）**570 passing／11 pending／0 failing**（修前同法 524／11／0，差 46＝`unit-parseArticle` 新增案；pending 名單修前修後逐項相同）。有頭檔 `api-fetchWebByPlaywrightHeadFlow` 依規範略過，**該檔未跑**。跑前、跑後讀 Windows 錯誤密碼次數皆 0。
-- 本輪成果尚未提交與發布（由主控處理）；`dist/` 於發布時重產，本輪未建置。
+- 排程第 846 項之成果已提交（`c5a5bc2`）。

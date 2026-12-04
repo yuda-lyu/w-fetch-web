@@ -100,7 +100,9 @@ function buildPlan(url, method, doInspect, hasFetchAdapter = false) {
 
     //指定方法: 單一階, 不升級
     if (method !== METHOD_AUTO) {
-        let k = METHOD_OPTIONS[method]
+        //只認自有鍵: 'constructor'、'toString'等原型鍵取得函數而通過「有無」判斷, 計畫出現不存在之階,
+        //fetchWeb於讀step.label時拋錯而reject
+        let k = Object.prototype.hasOwnProperty.call(METHOD_OPTIONS, method) ? METHOD_OPTIONS[method] : undefined
         if (!k) {
             return { error: `unknown method "${method}" (valid: ${METHOD_VALID.join(', ')})` }
         }

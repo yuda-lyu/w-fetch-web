@@ -3,6 +3,7 @@ import { JSDOM, VirtualConsole } from 'jsdom'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { meetsMinContent, normalizeParsed } from './adapterContract.mjs'
+import errText from './errText.mjs'
 
 
 //呼叫adapter之parse, 攔下拋錯與非法回傳, 並把成功結果投影為固定形狀
@@ -22,7 +23,7 @@ async function _parseByAdapter(adapter, ctx, html, url, meta) {
         parsed = await adapter.parse(html, url, ctx, meta)
     }
     catch (err) {
-        return { success: false, reason: 'parse-error', message: pre + 'parse error: ' + (err?.message || String(err)) }
+        return { success: false, reason: 'parse-error', message: pre + 'parse error: ' + errText(err) }
     }
 
     //檢核與投影一律交由契約模組, 使adapter之輸出契約只有一處實作
@@ -73,7 +74,7 @@ async function parseArticle(html, url, hit, meta = null) {
 
         //JSDOM與Readability對畸形HTML或異常輸入可能throw, 攔下改回傳解析失敗,
         //讓上層走「視為empty繼續升級, 或回error結果」, 不讓整支程式crash
-        return { success: false, reason: 'parse-error', message: 'parse error: ' + (err?.message || String(err)) }
+        return { success: false, reason: 'parse-error', message: 'parse error: ' + errText(err) }
     }
 
     let content = article?.textContent?.trim() || ''

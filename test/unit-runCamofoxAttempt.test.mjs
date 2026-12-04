@@ -5,7 +5,8 @@ import camofoxServerFake from './tools/camofoxServerFake.mjs'
 import { isCI, camofoxInstalled } from './tools/env.mjs'
 
 
-//以stub模擬子行程與平台呼叫, 免於在Windows真跑Unix路徑
+//以stub模擬子行程與終止行程樹之函數(deps.killTree), 不終止任何真實行程;
+//真行程樹之終止與taskkill之windowsHide由api-camofoxAttempt以真子行程驗之
 let mkProc = (pid = 1234, killed = false) => {
     let calls = []
     return {
@@ -21,43 +22,24 @@ let mkProc = (pid = 1234, killed = false) => {
 
 describe('killProcessTree', function() {
 
-    it('Windows以taskkill /F /T殺整棵樹', function() {
+    it('以子行程之pid終止整棵樹, 子指令逾時5秒', async function() {
         let got = []
         let proc = mkProc(4321)
-        killProcessTree(proc, {
-            isWin: true,
-            execFileSync: (exe, args) => {
-                got.push([exe, args.join(' ')])
+        await killProcessTree(proc, {
+            killTree: async (pid, opt) => {
+                got.push([pid, opt])
             },
         })
         let r = [got, proc.calls]
-        let rr = [[['taskkill', '/F /T /PID 4321']], []]
+        let rr = [[[4321, { timeout: 5000 }]], []]
         assert.strict.deepEqual(r, rr)
     })
 
-    it('Unix以負PID對整個行程群組送SIGTERM, 而非只殺直接子行程', function() {
-
-        //spawn時已detached建立行程群組, 故負PID可涵蓋瀏覽器等後代;
-        //只對正PID送訊號會留下孤兒, 這正是本測試要鎖住的差異
-        let got = []
+    it('終止行程樹失敗時退回只殺直接子行程', async function() {
         let proc = mkProc(4321)
-        killProcessTree(proc, {
-            isWin: false,
-            killPid: (pid, sig) => {
-                got.push([pid, sig])
-            },
-        })
-        let r = [got, proc.calls]
-        let rr = [[[-4321, 'SIGTERM']], []]
-        assert.strict.deepEqual(r, rr)
-    })
-
-    it('群組送訊號失敗時退回只殺直接子行程', function() {
-        let proc = mkProc(4321)
-        killProcessTree(proc, {
-            isWin: false,
-            killPid: () => {
-                throw new Error('ESRCH')
+        await killProcessTree(proc, {
+            killTree: async () => {
+                return Promise.reject('pid[4321] kill failed: x')
             },
         })
         let r = proc.calls
@@ -65,24 +47,12 @@ describe('killProcessTree', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('taskkill失敗時亦退回只殺直接子行程', function() {
-        let proc = mkProc(4321)
-        killProcessTree(proc, {
-            isWin: true,
-            execFileSync: () => {
-                throw new Error('not found')
-            },
-        })
-        let r = proc.calls
-        let rr = [['proc.kill', 'SIGTERM']]
-        assert.strict.deepEqual(r, rr)
-    })
-
-    it('proc為空或已終止時不做任何事', function() {
+    it('proc為空或已終止時不做任何事', async function() {
         let proc = mkProc(4321, true)
         let got = []
-        killProcessTree(null, { isWin: true, execFileSync: () => got.push('x') })
-        killProcessTree(proc, { isWin: true, execFileSync: () => got.push('x') })
+        let deps = { killTree: async () => got.push('x') }
+        await killProcessTree(null, deps)
+        await killProcessTree(proc, deps)
         let r = [got, proc.calls]
         let rr = [[], []]
         assert.strict.deepEqual(r, rr)

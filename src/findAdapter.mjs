@@ -1,6 +1,7 @@
 import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { isValidAdapter } from './adapterContract.mjs'
+import errText from './errText.mjs'
 
 
 //以RegExp比對網址, 且不留下狀態
@@ -77,7 +78,7 @@ async function findAdapter(url, adapters) {
             }
         }
         catch (err) {
-            return { type: 'error', id: adapter.id, message: 'adapter ' + adapter.id + ' match error: ' + (err?.message || String(err)) }
+            return { type: 'error', id: adapter.id, message: 'adapter ' + adapter.id + ' match error: ' + errText(err) }
         }
 
         if (hit) {

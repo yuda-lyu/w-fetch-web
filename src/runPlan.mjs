@@ -5,7 +5,8 @@ import { adapt, summarizeFail, finalize } from './finalizeResult.mjs'
 import { runFetchSafely } from './fetchContract.mjs'
 import { wantsInspect, wantsFallback } from './adapterContract.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import { getOptBool, getOptP0Int } from './getOpt.mjs'
+import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import { getOptBool, getOptP0Int, getOptArr, copyOpt } from './getOpt.mjs'
 import isInternalHost from './isInternalHost.mjs'
 import { DETECT_EMPTY, DETECT_REDIRECT, PASS_INSPECTION, METHOD_CURL, METHOD_PW_HEADLESS, METHOD_PW_HEADED, METHOD_CAMOFOX } from './constants.mjs'
 import fetchWebByCurl from './fetchWebByCurl.mjs'
@@ -98,7 +99,7 @@ async function _runFetcher(step, url, opt, redirect, hit) {
 
     let e = FETCHER_BY_KEY[step.key]
     let fn = _fetcherOf(opt, e.fetcherKey, e.fn)
-    let optUse = step.redirectAware ? { ...opt, waitForRedirect: redirect || getOptBool(opt, 'waitForRedirect', false) } : opt
+    let optUse = step.redirectAware ? copyOpt(opt, { waitForRedirect: redirect || getOptBool(opt, 'waitForRedirect', false) }) : opt
     return adapt(await runFetchSafely(fn, url, optUse, REASON_FETCHER_ERROR, step.label + ' '))
 }
 
@@ -254,7 +255,7 @@ async function _runStep(step, url, opt, parse, hit, redirect, isDerived, useShow
     //只對_depth>0(即本次網址是套件自己推導出來的)複驗: 呼叫端明確給定之網址是他的決定,
     //擋掉會誤傷正當用途——這條分界與isInternalHost檔頭所述一致
     if (isDerived && isInternalHost(_hostOf(meta.finalUrl))) {
-        let msg = 'derived fetch resolved to an internal address: ' + meta.finalUrl
+        let msg = 'derived fetch resolved to an internal address: ' + maskDiagText(meta.finalUrl)
         return done('guard', { method, status: 'blocked', type: DETECT_EMPTY, reason: REASON_INTERNAL_ADDRESS, message: msg })
     }
 
@@ -270,7 +271,7 @@ async function _runStep(step, url, opt, parse, hit, redirect, isDerived, useShow
     //而detectorContract明寫「套件保證註冊的判識器一定會被比對」。
     //step.inspect(即opt.inspect總開關)則兩邊都關: 那是呼叫端對本次呼叫的明確指示
     let inspection = step.inspect
-        ? inspectHtml(r.html, { contentKind: r.contentKind, detectors: opt?.detectors, builtin: wantsInspect(hit?.adapter), useShowLog })
+        ? inspectHtml(r.html, { contentKind: r.contentKind, detectors: getOptArr(opt, 'detectors', []), builtin: wantsInspect(hit?.adapter), useShowLog })
         : PASS_INSPECTION
     if (!inspection.pass) {
 
@@ -331,8 +332,9 @@ async function runPlan(url, opt, parse, useShowLog, hit, plan, redirect) {
             return finalize(url, parsed, attempts)
         }
 
+        //過程訊息遮罩憑證; adapter自報之message於結果保留原值(adapterContract), 只在印出時遮罩
         if (useShowLog) {
-            console.warn('[fetchWeb] ' + tag + ' ' + FAIL_VERB[stage] + ': ' + rec.message)
+            console.warn('[fetchWeb] ' + tag + ' ' + FAIL_VERB[stage] + ': ' + maskDiagText(rec.message))
         }
 
         //判為轉址包裝頁者, 後續之Playwright階改以等待轉址方式抓取

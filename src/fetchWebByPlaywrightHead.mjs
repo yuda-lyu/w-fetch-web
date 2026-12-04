@@ -1,3 +1,5 @@
+import randomRange from 'wsemi/src/randomRange.mjs'
+import randomIntRange from 'wsemi/src/randomIntRange.mjs'
 import runPlaywright from './runPlaywright.mjs'
 import { METHOD_PW_HEADED as METHOD } from './constants.mjs'
 import { VERIFY_SELECTORS, CF_FRAME_HOST, TURNSTILE_CONTAINER_SELECTOR } from './challengeResources.mjs'
@@ -18,27 +20,27 @@ let DEFAULT_POST_NAV_WAIT_MS = 5000
 //模擬人類滑鼠軌跡, 隨機起點至中途點至目標, 並加隨機抖動與停頓
 async function _humanClick(page, x, y) {
 
-    let startX = 100 + Math.random() * 200
-    let startY = 500 + Math.random() * 100
+    let startX = randomRange(100, 300)
+    let startY = randomRange(500, 600)
     await page.mouse.move(startX, startY)
 
-    let steps = 2 + Math.floor(Math.random() * 2)
+    let steps = randomIntRange(2, 3)
     for (let i = 1; i <= steps; i++) {
         let ratio = i / (steps + 1)
-        let mx = startX + (x - startX) * ratio + (Math.random() - 0.5) * 30
-        let my = startY + (y - startY) * ratio + (Math.random() - 0.5) * 20
+        let mx = startX + (x - startX) * ratio + randomRange(-15, 15)
+        let my = startY + (y - startY) * ratio + randomRange(-10, 10)
         await page.mouse.move(mx, my)
-        await page.waitForTimeout(80 + Math.random() * 120)
+        await page.waitForTimeout(randomRange(80, 200))
     }
 
     await page.mouse.move(x, y)
-    await page.waitForTimeout(50 + Math.random() * 100)
+    await page.waitForTimeout(randomRange(50, 150))
     await page.mouse.click(x, y)
 }
 
 
 //偵測並點擊驗證checkbox(Cloudflare Turnstile、hCaptcha等)
-async function _tryClickVerification(page) {
+async function _tryClickVerification(page, useShowLog) {
 
     //模式A, DOM中可見之iframe(傳統嵌入)
     for (let sel of VERIFY_SELECTORS) {
@@ -48,7 +50,9 @@ async function _tryClickVerification(page) {
             let box = await el.boundingBox().catch(() => null)
             if (box) {
                 await _humanClick(page, box.x + box.width / 2, box.y + box.height / 2)
-                process.stderr.write(`[fetchWebByPlaywrightHead] clicked verification iframe (${sel})\n`)
+                if (useShowLog) {
+                    process.stderr.write(`[fetchWebByPlaywrightHead] clicked verification iframe (${sel})\n`)
+                }
                 await page.waitForTimeout(5000)
                 await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
                 return true
@@ -68,7 +72,9 @@ async function _tryClickVerification(page) {
             let vp = page.viewportSize() || { width: 1280, height: 720 }
             await _humanClick(page, vp.width * 0.39, vp.height * 0.57)
         }
-        process.stderr.write('[fetchWebByPlaywrightHead] clicked Cloudflare managed challenge checkbox\n')
+        if (useShowLog) {
+            process.stderr.write('[fetchWebByPlaywrightHead] clicked Cloudflare managed challenge checkbox\n')
+        }
         await page.waitForTimeout(8000)
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
         return true
@@ -85,7 +91,7 @@ async function _afterNavigate(page, opt) {
 
     let verificationClicked = false
     if (!skipVerify) {
-        verificationClicked = await _tryClickVerification(page)
+        verificationClicked = await _tryClickVerification(page, getOptBool(opt, 'useShowLog', true))
     }
 
     return { verificationClicked }
@@ -119,6 +125,7 @@ async function _onPage(page) {
  * @param {Boolean} [opt.waitForRedirect=false] 輸入是否等待JS轉址完成布林值，預設false
  * @param {Boolean} [opt.skipVerificationClick=false] 輸入是否跳過驗證checkbox自動點擊布林值，預設false
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避與驗證點擊訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,verificationClicked,method,fetchedAt,attempts}（contentKind為'raw'或'synthesized'，後者代表內容由Shadow DOM穿透後合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，本函數不會reject
  * @example
  *

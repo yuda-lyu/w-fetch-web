@@ -1,4 +1,5 @@
 import isstr from 'wsemi/src/isstr.mjs'
+import escHtml from './escHtml.mjs'
 
 
 /**
@@ -28,7 +29,6 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         pageTitle = ''
     }
 
-    let esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     let lines = snapshot.split('\n')
     let htmlParts = []
 
@@ -43,7 +43,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         let headingMatch = trimmed.match(/^(?:')?heading\s+"(.+?)"\s*\[level=(\d)\]/)
         if (headingMatch) {
             let lvl = headingMatch[2]
-            htmlParts.push(`<h${lvl}>${esc(headingMatch[1])}</h${lvl}>`)
+            htmlParts.push(`<h${lvl}>${escHtml(headingMatch[1])}</h${lvl}>`)
             continue
         }
 
@@ -58,7 +58,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         //img "alt"
         let imgMatch = trimmed.match(/^img\s+"(.+?)"/)
         if (imgMatch) {
-            htmlParts.push(`<img alt="${esc(imgMatch[1])}">`)
+            htmlParts.push(`<img alt="${escHtml(imgMatch[1])}">`)
             continue
         }
 
@@ -66,7 +66,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         let paraMatch = trimmed.match(/^paragraph(?::\s*(.+))?$/)
         if (paraMatch) {
             if (paraMatch[1]) {
-                htmlParts.push(`<p>${esc(paraMatch[1])}</p>`)
+                htmlParts.push(`<p>${escHtml(paraMatch[1])}</p>`)
             }
             continue
         }
@@ -75,7 +75,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         let liMatch = trimmed.match(/^listitem(?::\s*(.+))?$/)
         if (liMatch) {
             if (liMatch[1]) {
-                htmlParts.push(`<li>${esc(liMatch[1])}</li>`)
+                htmlParts.push(`<li>${escHtml(liMatch[1])}</li>`)
             }
             continue
         }
@@ -83,28 +83,28 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         //strong: text
         let strongMatch = trimmed.match(/^strong:\s*"?(.+?)"?\s*$/)
         if (strongMatch) {
-            htmlParts.push(`<strong>${esc(strongMatch[1])}</strong>`)
+            htmlParts.push(`<strong>${escHtml(strongMatch[1])}</strong>`)
             continue
         }
 
         //emphasis: text
         let emMatch = trimmed.match(/^emphasis:\s*"?(.+?)"?\s*$/)
         if (emMatch) {
-            htmlParts.push(`<em>${esc(emMatch[1])}</em>`)
+            htmlParts.push(`<em>${escHtml(emMatch[1])}</em>`)
             continue
         }
 
         //text: "..."
         let textMatch = trimmed.match(/^text:\s*"?(.+?)"?\s*$/)
         if (textMatch) {
-            htmlParts.push(`<span>${esc(textMatch[1])}</span>`)
+            htmlParts.push(`<span>${escHtml(textMatch[1])}</span>`)
             continue
         }
 
         //option "..." (微信附註)
         let optionMatch = trimmed.match(/^(?:')?option\s+"(.+?)"/)
         if (optionMatch) {
-            htmlParts.push(`<p>${esc(optionMatch[1])}</p>`)
+            htmlParts.push(`<p>${escHtml(optionMatch[1])}</p>`)
             continue
         }
 
@@ -119,11 +119,11 @@ function snapshotToHtml(snapshot, pageTitle = '') {
             plainText.length > 0 &&
             !/^(link|img|heading|paragraph|listitem|strong|emphasis|text|option|button|banner|navigation|main|contentinfo|complementary|list)\b/.test(plainText)
         ) {
-            htmlParts.push(`<p>${esc(plainText)}</p>`)
+            htmlParts.push(`<p>${escHtml(plainText)}</p>`)
         }
     }
 
-    let titleEsc = esc(pageTitle)
+    let titleEsc = escHtml(pageTitle)
     return (
         '<!DOCTYPE html><html><head><title>' + titleEsc + '</title></head>' +
         '<body><article><h1>' + titleEsc + '</h1>\n' +

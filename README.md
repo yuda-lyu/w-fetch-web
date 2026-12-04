@@ -70,7 +70,7 @@ let test = async () => {
 
     //指定抓取方法, 並關閉階梯升級過程訊息
     await w.pmSeries(['curl', 'playwright'], async (method) => {
-        let r = await wi.fetchWeb(url, { method, showLog: false })
+        let r = await wi.fetchWeb(url, { method, useShowLog: false })
         console.log('method=' + method + ':', r.status, r.method, r.contentLength)
         // => method=curl: success curl 111
         // => method=playwright: success playwright-headless 125
@@ -98,7 +98,7 @@ await test()
 | --- | --- | --- | --- |
 | `method` | String | `'auto'` | `'auto'`、`'curl'`、`'playwright'`、`'playwright-headed'`、`'camofox'`。塑形的是「要爬的時候用哪一種爬法」，不影響adapter之`fetch`是否執行 |
 | `parse` | Boolean | `true` | 以Readability解析出`title`與`content`，`false`則回傳原始`html` |
-| `showLog` | Boolean | `true` | 是否顯示階梯升級過程訊息 |
+| `useShowLog` | Boolean | `true` | 是否顯示過程訊息（階梯升級，及各抓取函數之重試、snapshot重取、驗證點擊訊息） |
 | `inspect` | Boolean | `true` | 是否以`inspectHtml`對抓取結果做原始內容判識，關閉後不因判定為挑戰頁或空內容而升級。此為**整次呼叫**之總開關，只想豁免特定站台請改用adapter之`inspect` |
 | `adapters` | Array | `[]` | 站台adapter陣列，用於覆寫特定站台之取得、判識與解析方式，形狀為`{id,match,fetch,parse,inspect,fallback}`，使用端註冊者排於內建（gelonghui、bloomberg、msn）之前，同網域以先命中者勝 |
 | `useDefaultAdapters` | Boolean | `true` | 是否附加內建adapter清單。`false`時只用`adapters`所給者，可配合對外匯出之`defaultAdapters`陣列自行剔除或重排 |
@@ -106,6 +106,10 @@ await test()
 | `maxRetries` | Integer | `5` | 各抓取方法失敗時之最大重試次數，含初始共執行`maxRetries+1`次 |
 
 其餘設定會轉傳給實際執行抓取之函數，例如`timeoutMs`、`navigationTimeoutMs`、`postNavigationWaitMs`、`port`等。
+
+`opt`須為一般物件，只讀其自有屬性；非預期之值（含讀取即拋錯者）視為未給而採預設，整數類收十進位數字字串，`port`限1至65535。`opt.debug`為`true`時以固定詞彙警告被忽略之鍵（可給`opt.funLog`接收；此警告由`debug`控制，不受`useShowLog`影響）。
+
+失敗結果之`message`與過程訊息中，網址帳密（`scheme://帳密@`）與`password`、`token`、`secret`、`api_key`類鍵值以`***`遮罩；其他參數名（如`key=`、`sig=`）不遮，結果之`url`、`finalUrl`欄不改。adapter自報之`message`於結果保留原值。
 
 #### Attempts:
 `attempts`為各階嘗試之紀錄，`status`只有三種：
@@ -334,6 +338,24 @@ let r = await fetchWeb(url, {
     attempts: [],
 }
 ```
+
+## Breaking changes
+
+1.0.81之後（需`wsemi`^1.9.102）。以下為呼叫端可觀察之改變與需配合事項：
+
+| 項目 | 原本 | 現在 | 安裝方須配合 |
+|---|---|---|---|
+| `opt`之讀取（改經`wsemi`之`getOptReader`） | 讀得到繼承鍵與類別實例之屬性；取值器拋錯使函數reject；整數類收`'0x10'`等；`port:70000`照收 | `opt`須為一般物件且只讀自有屬性；讀取拋錯、非預期之值視為未給；整數類只收十進位寫法；`port`超出1至65535改用19377；`inspectHtml`之各選項同 | 以類別實例或原型鏈帶選項者改傳一般物件 |
+| 網址非字串時之結果`url`欄 | `String(url)`（`null`為`'null'`；`Object.create(null)`使函數reject） | 以`wsemi`之`cstr`轉換：字串、數字（含`BigInt`、`Symbol`）轉為字串，`null`、`undefined`、`NaN`、布林、物件（含`URL`物件）為`''`，一律不reject | 以`url`欄對回輸入者勿依賴`'null'`等字樣 |
+| 失敗`message`與過程訊息 | 原樣輸出（curl錯誤含整行命令） | 網址帳密與`password`、`token`、`secret`、`api_key`類鍵值改為`***` | 勿以含憑證之字串比對`message` |
+| 例外值之訊息 | `err.message \|\| String(err)` | `message`為空之`Error`由`'Error'`改`'unknown error'`；拋出非Error之物件者改為其JSON表示 | 以`message`字串判斷者改讀`reason` |
+| `useShowLog:false` | 只關階梯升級訊息 | 亦關各抓取函數之重試、snapshot重取、驗證點擊訊息 | 需要該些訊息者勿關 |
+| Camofox之清理與就緒等待 | Windows `taskkill`未隱藏視窗；Linux／macOS對行程群組送`SIGTERM`；就緒探測卡住時最多多等15秒；`node`起不來時呼叫端行程崩潰 | 經`wsemi`之`execProcessKillPid`（Windows隱藏視窗；Linux／macOS依父子關係逐一`SIGKILL`）；到`serverStartTimeoutMs`即回；起不來時回`camofox-error` | 依賴server收`SIGTERM`自行收尾者需知悉；Linux／macOS上server先行結束而遺留之子行程不在清理範圍 |
+| `opt.method`為原型鍵名（`'constructor'`等） | 函數reject | 回`invalid-method` | 無 |
+| 判識器`message`函數拋錯 | 函數reject | 仍依`test`之判定擋下，`message`為`'detector <id> matched'` | 無 |
+| 合成之`html`（camofox、Shadow DOM穿透、msn重組） | 引號、撇號、重音符原樣（msn另轉雙引號） | 轉為`&quot;`、`&apos;`、`&grave;`；解析出之`title`、`content`不變 | 以原文字面比對`html`或`visible`之自訂判識器（如`you're`；`visible`中該符號成為空白）改比對實體或解析後文字 |
+| `fetchedAt`（`fetchWeb`） | 系統時鐘年份超過9999時完整輸出 | 年份超出0000至9999時為`''`（`wsemi`之`now2str`行為） | 無（正常時鐘不受影響） |
+| 內建格隆匯解析之反轉義 | 字面之反斜線加`n`被解成反斜線加換行 | 依單次掃描反轉義 | 無 |
 
 ## Tests
 
