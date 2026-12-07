@@ -8,8 +8,27 @@ A tool for fetch web.
 [![npm download](https://img.shields.io/npm/dm/w-fetch-web.svg)](https://npmjs.org/package/w-fetch-web) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-fetch-web.svg)](https://www.jsdelivr.com/package/npm/w-fetch-web)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-fetch-web/global.html).
+## 定位
+抓取網頁文章並解析標題內文,受阻時升級為瀏覽器抓取之工具
+
+## 何時用 / 不適用
+- 適用:給網址取得文章標題與內文純文字(新聞、部落格、SPA頁面)
+- 適用:一般請求遇403、挑戰頁或空內容時,自動依序升級為無頭瀏覽器、有頭瀏覽器與Camofox(兩個Playwright階需另安裝Google Chrome,Camofox階需Camoufox執行檔)
+- 不適用:下載檔案請用`w-dwload-file`,下載影音串流請用`w-dwload-dlp`
+- 不適用:固定公開來源之財經與新聞資料可用`w-dwdata-hub`;要自行操作瀏覽器請用`w-playwright`或`w-screenctl`
+
+## API 一覽
+<!-- wpt:api:start files=WFetchWeb.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WFetchWeb.fetchWeb | url, [opt], [opt.method], [opt.parse], [opt.adapters], [opt.useDefaultAdapters], [opt.detectors], [opt.inspect], [opt._fetchers], [opt.useShowLog], [opt.maxRetries] | 抓取網頁文章內容，支援四種抓取方法自動階梯升級 |
+| WFetchWeb.fetchWebByCurl | url, [opt], [opt.timeoutMs], [opt.maxRetries], [opt.userAgent], [opt.referer], [opt.acceptLanguage], [opt.useShowLog] | 使用系統curl抓取網頁原始HTML |
+| WFetchWeb.fetchWebByPlaywrightHeadless | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.maxRetries], [opt.useShowLog] | 使用Playwright無頭Chrome抓取網頁原始HTML |
+| WFetchWeb.fetchWebByPlaywrightHead | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.skipVerificationClick], [opt.maxRetries], [opt.useShowLog] | 使用Playwright有頭Chrome抓取網頁原始HTML，含驗證checkbox自動點擊 |
+| WFetchWeb.fetchWebByCamofox | url, [opt], [opt.port], [opt.serverStartTimeoutMs], [opt.snapshotRetries], [opt.snapshotWaitMs], [opt.maxRetries], [opt.useShowLog] | 使用Camofox反偵測瀏覽器抓取網頁原始HTML，透過accessibility snapshot取得內容 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -339,6 +358,30 @@ let r = await fetchWeb(url, {
 }
 ```
 
+## 用法
+
+下例以本機示範頁展示,指定`curl`法(需系統有`curl`);實際使用時直接給目標網址,`method`未給時為`auto`.
+
+```alias
+import http from 'http'
+import fetchWeb from 'w-fetch-web/src/fetchWeb.mjs'
+
+//示範用之本機文章頁
+let body = '<p>這是一段示範內文,用來讓解析器取得足量之正文內容。</p>'.repeat(10)
+let srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(`<html><head><title>示範文章</title></head><body><article><h1>示範文章</h1>${body}</article></body></html>`)
+})
+await new Promise((resolve) => srv.listen(8080, '127.0.0.1', resolve))
+
+//本函數不會reject, 以status判斷成敗
+let r = await fetchWeb('http://127.0.0.1:8080/', { method: 'curl' })
+console.log(r.status, r.method, r.title)
+// => success curl 示範文章
+
+srv.close()
+```
+
 ## Breaking changes
 
 1.0.81之後（需`wsemi`^1.9.102）。以下為呼叫端可觀察之改變與需配合事項：
@@ -368,3 +411,6 @@ let r = await fetchWeb(url, {
 | `WFETCHWEB_REAL_CHROME=1` | 需瀏覽器之無頭案例改用安裝版 Google Chrome；本機沒有 Chrome 時略過 |
 | `WFETCHWEB_REAL_CHROME_HEADED=1` | 須與上者同時設定：有頭抓取器之案例改以安裝版 Chrome 有頭執行（會開視窗，需桌面環境） |
 | `WFETCHWEB_TEST_CAMOFOX=1` | 另跑實際啟動 Camoufox 之案例（須已下載其執行檔） |
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-fetch-web/global.html).
