@@ -1,17 +1,17 @@
 {
   "name": "w-fetch-web",
-  "version": "1.0.86",
+  "version": "1.0.87",
   "description": "抓取網頁文章並解析標題內文,受阻時升級為瀏覽器抓取之工具",
   "main": "dist/w-fetch-web.umd.js",
   "dependencies": {
     "@askjo/camofox-browser": "1.13.1",
     "@mozilla/readability": "^0.6.0",
     "jsdom": "^31.0.1",
-    "w-playwright": "^1.0.12",
-    "wsemi": "^1.9.107"
+    "w-playwright": "^1.0.13",
+    "wsemi": "^1.9.108"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.37"
+    "w-package-tools": "^1.1.39"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
