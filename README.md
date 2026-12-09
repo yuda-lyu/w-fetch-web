@@ -22,7 +22,7 @@ A tool for fetch web.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WFetchWeb.fetchWeb | url, [opt], [opt.method], [opt.parse], [opt.adapters], [opt.useDefaultAdapters], [opt.detectors], [opt.inspect], [opt._fetchers], [opt.useShowLog], [opt.maxRetries] | 抓取網頁文章內容，支援四種抓取方法自動階梯升級 |
+| WFetchWeb.fetchWeb | url, [opt], [opt.method], [opt.allowHeaded], [opt.parse], [opt.adapters], [opt.useDefaultAdapters], [opt.detectors], [opt.inspect], [opt._fetchers], [opt.useShowLog], [opt.maxRetries] | 抓取網頁文章內容，支援四種抓取方法自動階梯升級 |
 | WFetchWeb.fetchWebByCurl | url, [opt], [opt.timeoutMs], [opt.maxRetries], [opt.userAgent], [opt.referer], [opt.acceptLanguage], [opt.useShowLog] | 使用系統curl抓取網頁原始HTML |
 | WFetchWeb.fetchWebByPlaywrightHeadless | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.maxRetries], [opt.useShowLog] | 使用Playwright無頭Chrome抓取網頁原始HTML |
 | WFetchWeb.fetchWebByPlaywrightHead | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.skipVerificationClick], [opt.maxRetries], [opt.useShowLog] | 使用Playwright有頭Chrome抓取網頁原始HTML，含驗證checkbox自動點擊 |
@@ -116,6 +116,7 @@ await test()
 | key | type | default | description |
 | --- | --- | --- | --- |
 | `method` | String | `'auto'` | `'auto'`、`'curl'`、`'playwright'`、`'playwright-headed'`、`'camofox'`。塑形的是「要爬的時候用哪一種爬法」，不影響adapter之`fetch`是否執行 |
+| `allowHeaded` | Boolean | `true` | 是否允許階梯升級至Playwright**有頭**階（會在桌面開出可見之瀏覽器視窗）。無人值守之呼叫（子代理、排程）請給`false`：`method:'auto'`之全部計畫（含網域分流）剔除該階、其餘階次序不變，Camofox階照常可升；被剔除之階於`attempts`留一列`status:'skipped'`（見Attempts）。明給`method:'playwright-headed'`而此值為`false`者以禁止為準，不啟動任何瀏覽器，回`status:'error'`、`reason:'headed-not-allowed'`、`attempts`為該略過列；但命中之adapter之`fetch`階照常先行（adapter不是瀏覽器，禁止未被違反）：其成功即回該adapter之成功結果，其宣告`fallback:false`而收攤者回該adapter自報之`reason`且無略過列，失敗而續走者才輪到略過列。`useShowLog:true`時，被剔除之階處印一行`playwright-headed skipped: opt.allowHeaded is false`，`headed`網域之分流說明由「jumping to playwright-headed」改為「jumping to camofox」（`true`或未給時兩者皆維持原文）。須為**真布林**，其他型別（含字串`'false'`）視為未給而採`true`。不影響直接呼叫之`fetchWebByPlaywrightHead` |
 | `parse` | Boolean | `true` | 以Readability解析出`title`與`content`，`false`則回傳原始`html` |
 | `useShowLog` | Boolean | `true` | 是否顯示過程訊息（階梯升級，及各抓取函數之重試、snapshot重取、驗證點擊訊息） |
 | `inspect` | Boolean | `true` | 是否以`inspectHtml`對抓取結果做原始內容判識，關閉後不因判定為挑戰頁或空內容而升級。此為**整次呼叫**之總開關，只想豁免特定站台請改用adapter之`inspect` |
@@ -131,13 +132,16 @@ await test()
 失敗結果之`message`與過程訊息中，網址帳密（`scheme://帳密@`）與`password`、`token`、`secret`、`api_key`類鍵值以`***`遮罩；其他參數名（如`key=`、`sig=`）不遮，結果之`url`、`finalUrl`欄不改。adapter自報之`message`於結果保留原值。
 
 #### Attempts:
-`attempts`為各階嘗試之紀錄，`status`只有三種：
+`attempts`為各階嘗試之紀錄，`status`有四種（第四種只在`allowHeaded:false`時出現）：
 
 | status | 意義 | 欄位 |
 | --- | --- | --- |
 | `success` | 取得並解析成功 | `method`、`htmlLength`（**原始HTML長度**，與頂層`contentLength`之正文長度不同） |
 | `failed` | 抓取本身失敗 | `method`、`reason`、`message` |
 | `blocked` | 取得內容但被判識或解析拒絕，或推導網址於抓取後解析至內網 | `method`、`type`、`reason`、`message` |
+| `skipped` | 該階因呼叫端禁止而**未執行**（`allowHeaded:false`之有頭階）；告知呼叫端「這裡本還有一階可升」 | `method`（`'playwright-headed'`）、`reason`（`'headed-not-allowed'`）、`message` |
+
+`skipped`之列出現在該階於階梯中原本之位置，且**只在階梯實際走到該位置時出現**：前一階已成功、或adapter階收攤而未續走者不會有此列。例如`allowHeaded:false`、curl與headless皆被判`captcha`而camofox成功時，`attempts`依序為`curl`（`blocked`）、`playwright-headless`（`blocked`）、`playwright-headed`（`skipped`）、`camofox`（`success`）。
 
 經adapter之`fetch`掛點者其`method`為`'adapter'`，且該筆紀錄另帶`adapterId`；成功結果與於adapter階收攤之失敗結果，頂層亦帶`adapterId`（落回後階梯耗盡者則無，最後決定者不是adapter）。
 
@@ -172,6 +176,7 @@ await test()
 | `adapter-fetch-miss` | adapter之`fetch`取得回應但形狀不合預期（非JSON、非物件或無正文），與`adapter-parse-miss`對稱 | 否 |
 | `fetcher-error` | 抓取器拋錯或回傳形狀不合契約 | 否 |
 | `internal-address` | 套件自行推導之網址（轉址參數提取）於抓取後解析至內網或保留位址 | 否 |
+| `headed-not-allowed` | `allowHeaded:false`而略過Playwright有頭階；於`attempts`之`skipped`列，且在明給`method:'playwright-headed'`時同為頂層失敗歸因 | 否，改給`allowHeaded:true`或改用其他方法 |
 | `captcha` | 判識為CAPTCHA或反爬蟲攔阻頁 | 否，該站需更高階抓取方法 |
 | `verify` | 判識為驗證頁 | 否 |
 | `redirect` | 判識為轉址包裝頁 | 否 |

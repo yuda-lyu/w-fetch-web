@@ -309,17 +309,34 @@ async function _runStep(step, url, opt, parse, hit, redirect, isDerived, useShow
  * @param {Object|null} hit 輸入已解析之adapter命中結果，由fetchWeb以findAdapter取得
  * @param {Array} plan 輸入step描述陣列，由buildPlan產生
  * @param {Boolean} redirect 輸入轉址旗標初值
+ * @param {Array} skips 輸入被剔除之階之陣列{at,rec}，由buildPlan產生(無被剔除者為空陣列)。階梯走到索引at之位置(該階原位)時推入rec(status為skipped之紀錄)，未走到者(前一階已成功、或adapter階收攤)不推入
  * @returns {Promise} 回傳Promise，resolve回傳對外之結果物件，本函數不會reject
  */
-async function runPlan(url, opt, parse, useShowLog, hit, plan, redirect) {
+async function runPlan(url, opt, parse, useShowLog, hit, plan, redirect, skips) {
 
     let attempts = []
+
+    //被剔除之階(opt.allowHeaded為false)於階梯走到其原位時留下略過紀錄。
+    //只在「前一階失敗而續走」時才輪到: 成功或收攤者沒有走到該位置, 不該出現一列「略過了什麼」。
+    //紀錄之內容(reason、message)由buildPlan決定且每次呼叫產生新物件, 此處只依at推入
+    let flushSkips = (i) => {
+        for (let s of skips) {
+            if (s.at === i) {
+                attempts.push(s.rec)
+                if (useShowLog) {
+                    console.log('[fetchWeb] ' + s.rec.message)
+                }
+            }
+        }
+    }
 
     //本次網址是否為套件自行推導而來(轉址參數提取), 決定抓後要不要複驗內網位址
     let isDerived = getOptP0Int(opt, '_depth', 0) > 0
 
-    for (let step of plan) {
+    for (let i = 0; i < plan.length; i++) {
 
+        flushSkips(i)
+        let step = plan[i]
         let tag = step.label + (redirect && step.redirectAware ? ' (redirect)' : '')
         if (useShowLog) {
             console.log('[fetchWeb] trying ' + tag + ' ...')
@@ -349,6 +366,10 @@ async function runPlan(url, opt, parse, useShowLog, hit, plan, redirect) {
             return finalize(url, { success: false, reason: rec.reason, message: rec.message, adapterId: rec.adapterId }, attempts)
         }
     }
+
+    //略過位置在計畫尾端者(指定playwright-headed而allowHeaded為false時, 計畫剩adapter階或空):
+    //該略過列即為最後一筆, 其reason成為頂層歸因
+    flushSkips(plan.length)
 
     //計畫內各階皆未取得可用內容
     let last = attempts[attempts.length - 1]

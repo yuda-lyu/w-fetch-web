@@ -371,7 +371,7 @@
 
     
 
-    <h4 class="name" id="buildPlan"><span class="type-signature"></span>buildPlan<span class="signature">(url, method, doInspect, hasFetchAdapter<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+    <h4 class="name" id="buildPlan"><span class="type-signature"></span>buildPlan<span class="signature">(url, method, doInspect, hasFetchAdapter<span class="signature-attributes">opt</span>, allowHeaded<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -391,7 +391,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="buildPlan.mjs.html">buildPlan.mjs</a>, <a href="buildPlan.mjs.html#line84">line 84</a>
+        <a href="buildPlan.mjs.html">buildPlan.mjs</a>, <a href="buildPlan.mjs.html#line88">line 88</a>
     </li></ul></dd>
     
 
@@ -442,6 +442,9 @@
 
 console.log(buildPlan('https://example.com/', 'auto', true).plan.map((s) => s.key))
 // => ['curl', 'headless', 'headed', 'camofox']
+
+console.log(buildPlan('https://example.com/', 'auto', true, false, false).plan.map((s) => s.key))
+// => ['curl', 'headless', 'camofox']
 
 console.log(buildPlan('https://mp.weixin.qq.com/s/a', 'auto', true).plan.map((s) => s.key))
 // => ['camofox']</code></pre>
@@ -623,6 +626,46 @@ console.log(buildPlan('https://mp.weixin.qq.com/s/a', 'auto', true).plan.map((s)
         </tr>
 
     
+
+        <tr>
+            
+                <td class="name"><code>allowHeaded</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>true</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否允許計畫含Playwright有頭階布林值，false時自全部計畫剔除該階(其餘階次序不變)並以skips回報原位，預設true</p></td>
+        </tr>
+
+    
     </tbody>
 </table>
 
@@ -645,7 +688,7 @@ console.log(buildPlan('https://mp.weixin.qq.com/s/a', 'auto', true).plan.map((s)
 
         
 <div class="param-desc">
-    <p>回傳{plan,redirect,log}物件，plan為step描述陣列，redirect為轉址旗標初值，log為分流說明字串；method不合法時回傳{error}</p>
+    <p>回傳{plan,redirect,log,skips}物件，plan為step描述陣列，redirect為轉址旗標初值，log為分流說明字串，skips為被剔除之階之陣列{at,rec}(at為其原位於剔除後計畫中之索引，rec為該階應於attempts留下之略過紀錄，allowHeaded為true時恆為空陣列)；method不合法時回傳{error}</p>
 </div>
 
 
@@ -2558,7 +2601,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchWeb.mjs.html">fetchWeb.mjs</a>, <a href="fetchWeb.mjs.html#line75">line 75</a>
+        <a href="fetchWeb.mjs.html">fetchWeb.mjs</a>, <a href="fetchWeb.mjs.html#line76">line 76</a>
     </li></ul></dd>
     
 
@@ -2772,6 +2815,46 @@ await test()
             
 
             <td class="description last"><p>輸入指定抓取方法字串，可為'auto'、'curl'、'playwright'、'playwright-headed'、'camofox'，'auto'代表自動階梯升級，預設'auto'。本選項塑形的是「要爬的時候用哪一種爬法」，不影響adapter之fetch掛點是否執行（後者回答的是「這次要不要爬」）</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>allowHeaded</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>true</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否允許階梯升級至Playwright有頭階布林值，預設true。有頭階會於桌面開出可見之瀏覽器視窗，無人值守之呼叫（子代理、排程）可給false：method:'auto'之全部計畫（含網域分流）剔除該階、其餘階次序不變，被剔除之階於attempts留一列{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}（只在階梯走到該位置時出現）。明給method:'playwright-headed'而此值為false者以禁止為準：不啟動任何瀏覽器，回status:'error'、reason:'headed-not-allowed'（命中之adapter之fetch階照常先行）。須為真布林，其他型別視為未給（字串'false'亦同）。不影響Camofox階，亦不影響直接呼叫之fetchWebByPlaywrightHead</p></td>
         </tr>
 
     
@@ -3124,7 +3207,7 @@ await test()
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,fetchedAt,attempts}，本函數不會reject</p>
+    <p>回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；allowHeaded為false時被剔除之有頭階為{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,fetchedAt,attempts}，本函數不會reject</p>
 </div>
 
 
@@ -12725,7 +12808,7 @@ console.log(resolveCamofoxServer())
 
     
 
-    <h4 class="name" id="runPlan"><span class="type-signature type-signature-async">(async) </span>runPlan<span class="signature">(url, opt, parse, useShowLog, hit, plan, redirect)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id="runPlan"><span class="type-signature type-signature-async">(async) </span>runPlan<span class="signature">(url, opt, parse, useShowLog, hit, plan, redirect, skips)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
 
@@ -12743,7 +12826,7 @@ console.log(resolveCamofoxServer())
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="runPlan.mjs.html">runPlan.mjs</a>, <a href="runPlan.mjs.html#line314">line 314</a>
+        <a href="runPlan.mjs.html">runPlan.mjs</a>, <a href="runPlan.mjs.html#line315">line 315</a>
     </li></ul></dd>
     
 
@@ -12980,6 +13063,30 @@ console.log(resolveCamofoxServer())
             
 
             <td class="description last"><p>輸入轉址旗標初值</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>skips</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入被剔除之階之陣列{at,rec}，由buildPlan產生(無被剔除者為空陣列)。階梯走到索引at之位置(該階原位)時推入rec(status為skipped之紀錄)，未走到者(前一階已成功、或adapter階收攤)不推入</p></td>
         </tr>
 
     
@@ -14752,7 +14859,7 @@ await test()
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 09 2026 14:49:57 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 09 2026 22:49:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

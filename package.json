@@ -1,6 +1,6 @@
 {
   "name": "w-fetch-web",
-  "version": "1.0.90",
+  "version": "1.0.91",
   "description": "抓取網頁文章並解析標題內文,受阻時升級為瀏覽器抓取之工具",
   "main": "dist/w-fetch-web.umd.js",
   "dependencies": {

@@ -69,7 +69,8 @@ let METHOD_VALID = [METHOD_AUTO, ...Object.keys(METHOD_OPTIONS)]
  * @param {String} method 輸入方法字串，'auto'代表自動階梯升級
  * @param {Boolean} doInspect 輸入是否做原始內容判識布林值，false時各階之inspect一律關閉
  * @param {Boolean} [hasFetchAdapter=false] 輸入命中之adapter是否具fetch掛點布林值，true時於計畫最前插入adapter階，預設false
- * @returns {Object} 回傳{plan,redirect,log}物件，plan為step描述陣列，redirect為轉址旗標初值，log為分流說明字串；method不合法時回傳{error}
+ * @param {Boolean} [allowHeaded=true] 輸入是否允許計畫含Playwright有頭階布林值，false時自全部計畫剔除該階(其餘階次序不變)並以skips回報原位，預設true
+ * @returns {Object} 回傳{plan,redirect,log,skips}物件，plan為step描述陣列，redirect為轉址旗標初值，log為分流說明字串，skips為被剔除之階之陣列{at,rec}(at為其原位於剔除後計畫中之索引，rec為該階應於attempts留下之略過紀錄，allowHeaded為true時恆為空陣列)；method不合法時回傳{error}
  * @example
  *
  * import buildPlan from './src/buildPlan.mjs'
@@ -77,13 +78,17 @@ let METHOD_VALID = [METHOD_AUTO, ...Object.keys(METHOD_OPTIONS)]
  * console.log(buildPlan('https://example.com/', 'auto', true).plan.map((s) => s.key))
  * // => ['curl', 'headless', 'headed', 'camofox']
  *
+ * console.log(buildPlan('https://example.com/', 'auto', true, false, false).plan.map((s) => s.key))
+ * // => ['curl', 'headless', 'camofox']
+ *
  * console.log(buildPlan('https://mp.weixin.qq.com/s/a', 'auto', true).plan.map((s) => s.key))
  * // => ['camofox']
  *
  */
-function buildPlan(url, method, doInspect, hasFetchAdapter = false) {
+function buildPlan(url, method, doInspect, hasFetchAdapter = false, allowHeaded = true) {
 
-    let pick = (keys, log, redirect = false) => {
+    //logSkipped為有頭階被剔除時改用之分流說明: 說明文字若宣稱「跳到有頭」而計畫已不含該階即為謊報
+    let pick = (keys, log, redirect = false, logSkipped = log) => {
 
         //adapter階恆插在最前: 呼叫端手上若有更好的取得方式, 沒有理由先去爬一次。
         //它也插在指定method之計畫前——opt.method回答「要爬的時候用哪種爬法」,
@@ -91,10 +96,34 @@ function buildPlan(url, method, doInspect, hasFetchAdapter = false) {
         //失敗後要不要續走其餘階由runPlan依adapter之fallback決定, 不在此表達:
         //計畫是純資料, 執行期的分支歸runPlan(與轉址旗標同一分工)
         let ks = hasFetchAdapter ? ['adapter', ...keys] : keys
+
+        //opt.allowHeaded為false: 自計畫剔除有頭階, 本函數為「有頭階之准否」之**單一擁有者**——
+        //含有頭階之五條路徑(指定playwright-headed與四條階梯/分流)皆經此處, 不在各分支各寫一份。
+        //
+        //原本: 計畫恆含有頭階, 無人值守之呼叫(子代理、排程)遇403或挑戰頁即升級至有頭而於使用者桌面開出視窗;
+        //      呼叫端亦無法在不重寫網域分流之下排除該階(指定單一method會同時失去分流與轉址旗標)
+        //現在: 呼叫端以allowHeaded:false表達「不准有頭」; 預設true, 未給時一切不變
+        //安裝方須配合: 無(新選項, 預設即原行為)
+        //
+        //被剔除之階以skips回報原位, 由runPlan於階梯走到該位置時於attempts留一列status:'skipped'之紀錄,
+        //使呼叫端知道「還有一階可升而被禁止」。紀錄內容於此一處決定(reason與message), runPlan不判斷為何略過。
+        //本函數只回傳純資料(每次呼叫產生新物件), 不捕捉opt: allowHeaded以參數傳入
+        let skips = []
+        if (!allowHeaded) {
+            let at = ks.indexOf(STEPS.headed.key)
+            if (at >= 0) {
+                ks = ks.filter((k) => k !== STEPS.headed.key)
+                skips.push({
+                    at,
+                    rec: { method: METHOD_PW_HEADED, status: 'skipped', reason: 'headed-not-allowed', message: METHOD_PW_HEADED + ' skipped: opt.allowHeaded is false' },
+                })
+            }
+        }
         return {
             plan: ks.map((k) => (doInspect ? STEPS[k] : { ...STEPS[k], inspect: false })),
             redirect,
-            log,
+            log: skips.length > 0 ? logSkipped : log,
+            skips,
         }
     }
 
@@ -116,7 +145,7 @@ function buildPlan(url, method, doInspect, hasFetchAdapter = false) {
 
     //判識C, 已知須headed模式之網站, 跳過curl與headless直接headed
     if (requiresHeaded(url)) {
-        return pick(['headed', 'camofox'], 'headed-required domain, jumping to playwright-headed ...')
+        return pick(['headed', 'camofox'], 'headed-required domain, jumping to playwright-headed ...', false, 'headed-required domain, jumping to camofox ...')
     }
 
     //判識A, 已知JS轉址域名, 跳過curl直接Playwright並等待轉址

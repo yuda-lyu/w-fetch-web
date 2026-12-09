@@ -66,6 +66,11 @@ let REASONS = Object.freeze({
     'fetcher-error': '抓取器拋錯或回傳形狀不合契約',
     'internal-address': '套件自行推導之網址(轉址參數提取)於抓取後解析至內網或保留位址',
 
+    //呼叫端禁止所致, 未啟動任何瀏覽器
+    //opt.allowHeaded為false時, 階梯之有頭階被剔除而於attempts留一列status:'skipped'之紀錄;
+    //明給method:'playwright-headed'而allowHeaded為false者, 該列即為唯一紀錄且同為頂層reason
+    'headed-not-allowed': 'opt.allowHeaded為false而略過Playwright有頭階(明給method:playwright-headed者即以此失敗)',
+
     //判識所致
     //
     //此四者即DETECT_*之四種攔阻型別。它們並非另一套值域, 而是同一組值流入reason欄位:

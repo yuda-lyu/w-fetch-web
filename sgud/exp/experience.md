@@ -364,3 +364,31 @@ API 組出來的 HTML 來源已知，那些猜測對它只剩誤判一個方向�
 - **Windows 版 curl 之 `--max-time` 上限為 2147482 秒**（2147483 即報參數錯）；`timeoutMs + 5000` 之子行程逾時另須夾在計時上限內。
 - **升版相依之回傳域改變**：`now2str` 於年份超出 0000～9999 回 `''`，呼叫端以 `split('T')[1].slice` 解析者拋錯；全套測試（有該界線案）當場紅。
 - **判斷檔案換行不要用 Git Bash 之 `grep -c $'\r$'`**：本機它對 LF 檔亦回報全部行為 CRLF；以位元組計（`od -c` 或讀入後數 `\r\n`）。
+
+## 十三、`opt.allowHeaded`：禁止升級至有頭階（2026-12-09，排程第 1049 項、Gitea #324）
+
+- **「剔除某階」要讓紀錄跟著剔除之位置走，不要在 `runPlan` 內再判一次**：計畫是純資料，`buildPlan` 剔除時一併回傳 `skips: [{ at, rec }]`（`at`＝該階原位在剔除後計畫中之索引、`rec`＝應留之 `attempts` 列），
+  `runPlan` 只做「走到索引 `at` 時推入 `rec`」。`at` 要先計入 adapter 前綴（`ks` 含 `adapter` 後才 `indexOf`）；階梯早成功或 adapter `fallback:false` 收攤時自然不推入，不需另寫條件；
+  迴圈後須再 `flushSkips(plan.length)`，否則略過位置在計畫尾端者（明給 `playwright-headed` 而禁止、計畫只剩 adapter 或為空）永遠不留列。
+- **「兩者矛盾以禁止為準」不必另開分支**：明給 `method:'playwright-headed'` ＋ `allowHeaded:false` 時計畫變成只有略過列，沿同一機制得 `status:'error'`、`reason:'headed-not-allowed'`；
+  耗盡後之 `last = attempts[last]` 取到的就是略過列，不需特例。adapter 階仍先行（`opt.method` 本就不影響 adapter）。
+- **說明文字不得宣稱已被剔除之階**：`requiresHeaded` 網域之分流 log 原寫「jumping to playwright-headed」，剔除後須改為「jumping to camofox」；`pick` 以第 4 參數 `logSkipped` 表達，預設等於原文，未給／`true` 時逐字不變。
+  這類「說明性字串依計畫而變」之處，只在 `pick` 一處決定，不在各分支各寫一份。
+- **預設值有兩處（`fetchWeb` 之 `getOptBool(…, true)` 與 `buildPlan` 之參數預設 `true`）而互為冗餘**：變異檢查之兩個存活者即由此來（`getOptBool` 預設改 `undefined` 被 `buildPlan` 預設還原；`pick` 之 `redirect=false` 預設與呼叫處明寫之 `false` 同理）。
+  證明等價用 `mutcheck --custom`：「只移除一側」「兩側同時移除」「改成相反之真值」三種對照，兩側同時移除與相反真值皆被殺，才說明存活是被另一側遮蔽而非測試看不到。
+  `buildPlan` 之預設值不可拿掉（直接呼叫而未傳第 5 參數者靠它維持既有行為，`unit-allowHeaded` 有案釘住）。
+- **變異檢查執行期間 `src/` 被就地變異，此時以 Grep／Read 核對 `src` 會讀到被變異之內容**（實測同一行先後讀成 `buildPlan(undefined, method, …)` 與 `buildPlan(url, undefined, …)`）。
+  核對文件數字須待跑完，或讀 `<out>/orig/` 之原檔副本。
+- **規則帳本之盤點數字須實跑指令**：本輪寫完帳本後逐條核對，查出三處與實況不符——「`rg -c "'headed'"` 之 7 行」被寫成只有 2 個非站點、`allowHeaded` 在 `runPlan`／`constants` 之命中被說成不存在（實為註解與 `reason` 字串）、
+  瀏覽器守門盤點列之「21 檔」於本輪前即已過時（實算 25 檔：20 直接匯入＋5 經 `sharedChrome`）。與經驗一之 14～16 同型：數字未印出實際值就寫進文件。
+- **文件之主句不得比實作之契約更絕對，例外寫進主句**：README、帳本、state 三處原寫「明給 `playwright-headed` ＋ `false` 一律回 `status:'error'`、`reason:'headed-not-allowed'`」，
+  把「命中之 adapter 之 fetch 階照常先行」放在括號內；兩位外審各自指出這與自身之測試（adapter 成功即回 `success`）矛盾。實作本身合理（adapter 不是瀏覽器，禁止未被違反），
+  錯在文件主句；改為主句內列出三種結局（成功／`fallback:false` 收攤回其自報之 `reason`／失敗續走才有略過列），並補「收攤」一格之測試。
+- **案名寫「全部／各／依 X 結果」時，逐字對照斷言之覆蓋**：外審指出三案名不副實（「各階之 message」只比兩階、「四條網域分流」只迭代三條、「依判識結果傳給後續階」只驗了初值而未製造執行期之轉址判識）。
+  修法是改名或補足斷言，不是保留誇大之名；補「依判識結果」時須自備真實會被判為轉址之頁（meta refresh），不沿用既有之挑戰頁夾具。
+- **「視為未給」類測試於舊版必然為綠，鑑別力要另有來源**：非布林與取值器拋錯兩案之結果與未給相同，舊版亦綠；鑑別力來自「真布林 `false` 才剔除」與「`opt.debug` 之固定詞彙警告」兩案（確實讀取）。
+  取值器案另以讀取次數 ≥ 1 證明「讀了而吞錯」，而非「根本沒讀」。
+- **內部函數新增位置參數不留預設以相容舊呼叫形狀（原則 14）**：外審 A 指出 `runPlan` 第 8 參數 `skips` 無預設，深層匯入而以舊 7 參數呼叫者會於 `for…of` 拋 `TypeError`（與 JSDoc「不會 reject」不符）。
+  我曾先加 `skips = []` 並補一案，隨後撤回：`runPlan` 不由套件入口匯出、唯一呼叫端是 `fetchWeb` 且已同改，「為相容舊呼叫形狀而留預設」正是原則 14 所禁之 shim；JSDoc 之「不會 reject」只對經 `fetchWeb` 之路徑保證。
+  教訓：審查者建議之「相容舊呼叫」類修正，先過原則 14 再決定採否；採了又撤回者，測試、變異檢查與全套須以最終版重跑，不可沿用中間版之數字。
+- **送審複本若為子集，任務書須寫「缺檔非缺陷」**：本輪送審複本只含新測試檔與兩個工具，外審因此誤報「`browserGuard.mjs` 不存在」（實存於原庫）。送審前列出複本之檔案清單並註明其範圍。

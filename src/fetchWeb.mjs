@@ -35,6 +35,7 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int, copyOpt } from './getOpt
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} [opt={}] 輸入設定物件，其餘鍵值會轉傳給實際執行抓取之函數，預設{}。須為一般物件且只讀自有屬性，非預期之值或讀取拋錯者視為未給而採預設(整數類收十進位數字字串)
  * @param {String} [opt.method='auto'] 輸入指定抓取方法字串，可為'auto'、'curl'、'playwright'、'playwright-headed'、'camofox'，'auto'代表自動階梯升級，預設'auto'。本選項塑形的是「要爬的時候用哪一種爬法」，不影響adapter之fetch掛點是否執行（後者回答的是「這次要不要爬」）
+ * @param {Boolean} [opt.allowHeaded=true] 輸入是否允許階梯升級至Playwright有頭階布林值，預設true。有頭階會於桌面開出可見之瀏覽器視窗，無人值守之呼叫（子代理、排程）可給false：method:'auto'之全部計畫（含網域分流）剔除該階、其餘階次序不變，被剔除之階於attempts留一列{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}（只在階梯走到該位置時出現）。明給method:'playwright-headed'而此值為false者以禁止為準：不啟動任何瀏覽器，回status:'error'、reason:'headed-not-allowed'（命中之adapter之fetch階照常先行）。須為真布林，其他型別視為未給（字串'false'亦同）。不影響Camofox階，亦不影響直接呼叫之fetchWebByPlaywrightHead
  * @param {Boolean} [opt.parse=true] 輸入是否以Readability解析出文章標題與內文布林值，false時直接回傳原始HTML，預設true
  * @param {Array} [opt.adapters=[]] 輸入站台adapter物件陣列，用於覆寫特定站台之取得、判識與解析方式，預設[]。形狀為{id,match,fetch,parse,inspect,fallback}，三個掛點分屬管線的三個階段且各自獨立：fetch取代爬取（呼叫端有官方API、快取或已登入session時）、inspect為false表此adapter命中時不做原始內容判識、parse覆寫解析；fallback為false表此adapter階失敗時（fetch失敗、被判識擋下或解析未取得足量正文）不落回階梯，以該階之reason收攤。parse另收第四參數meta（含requestUrl、finalUrl、httpCode、method、contentKind），供其分辨內容實際來自哪裡；其完整契約（輸入形狀、輸出檢核、錯誤邊界）以src/adapterContract.mjs為唯一事實來源。使用端adapters排於內建adapters(gelonghui、bloomberg、msn)之前，同網域以先命中者勝出，故可逐站覆寫之
  * @param {Boolean} [opt.useDefaultAdapters=true] 輸入是否附加內建adapter清單布林值，預設true。false時只用opt.adapters所給者；配合對外匯出之defaultAdapters陣列，可自行剔除某一個（如adapters:defaultAdapters.filter((a)=>a.id!=='msn')）或重排
@@ -43,7 +44,7 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int, copyOpt } from './getOpt
  * @param {Object} [opt._fetchers=null] 輸入置換抓取函數之物件，僅供測試使用，鍵可為'curl'、'playwrightHeadless'、'playwrightHead'、'camofox'，值為與對應fetchWebByXxx同簽章之函數，未給之鍵沿用實際實作，預設null
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值(階梯升級與各抓取函數之重試、snapshot重取、驗證點擊訊息)，預設true；過程訊息與失敗結果之message中，網址帳密與token類參數以***遮罩
  * @param {Integer} [opt.maxRetries=5] 輸入各抓取函數失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,fetchedAt,attempts}，本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；allowHeaded為false時被剔除之有頭階為{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,fetchedAt,attempts}，本函數不會reject
  * @example
  *
  * import fetchWeb from './src/fetchWeb.mjs'
@@ -155,8 +156,14 @@ async function fetchWeb(url, opt = {}) {
     //命中之adapter具fetch掛點時, 計畫最前多一個adapter階
     let hasFetchAdapter = hit.type === 'hit' && isfun(hit.adapter.fetch)
 
+    //allowHeaded, 呼叫端是否允許階梯升級至Playwright有頭階(會於桌面開出可見之瀏覽器視窗)
+    //預設true即既有行為; false時由buildPlan自全部計畫剔除該階, 剔除之決定只在buildPlan一處。
+    //與其餘布林選項一致: 給了而非真布林者視為未給(採true), 字串'false'亦然——呼叫端須傳真布林
+    let allowHeaded = getOptBool(opt, 'allowHeaded', true)
+
     //產生執行計畫(純資料)後交由單一runner執行; 轉址旗標之後續變化由runner擁有
-    let { plan, error, log, redirect } = buildPlan(url, method, doInspect, hasFetchAdapter)
+    //被剔除之階以skips回報原位, 交runPlan於階梯走到該位置時於attempts留下略過紀錄
+    let { plan, error, log, redirect, skips } = buildPlan(url, method, doInspect, hasFetchAdapter, allowHeaded)
     if (error) {
         return finalize(url, { success: false, reason: 'invalid-method', message: error }, [])
     }
@@ -164,7 +171,7 @@ async function fetchWeb(url, opt = {}) {
         console.log('[fetchWeb] ' + log)
     }
 
-    return runPlan(url, opt, parse, useShowLog, hit, plan, redirect)
+    return runPlan(url, opt, parse, useShowLog, hit, plan, redirect, skips)
 }
 
 

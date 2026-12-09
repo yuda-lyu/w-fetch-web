@@ -13,12 +13,13 @@
 | 抓取方法數 | `grep -c "^let METHOD_" src/constants.mjs` 減 1（`METHOD_AUTO` 為輸入選項非方法名） | 5（含 `adapter`） |
 | 使用端擴充點之錯誤邊界 | `ls src/*Contract.mjs` | 3：`adapterContract`／`detectorContract`／`fetchContract` |
 | 盤點腳本自檢之有效性 | `npx mocha test/unit-auditSelfCheck.test.mjs` | 5 條全綠；**逐一移除每個 SOURCES 條目都必須被抓到** |
-| 失敗歸因數 | `node -e "import('./src/constants.mjs').then(m=>console.log(Object.keys(m.REASONS).length))"` | 24 |
+| 失敗歸因數 | `node -e "import('./src/constants.mjs').then(m=>console.log(Object.keys(m.REASONS).length))"` | 25（2026-12-09 加 `headed-not-allowed`） |
 | `routeByUrl` 之 pattern 組數 | `grep -c "_PATTERNS = \[" src/routeByUrl.mjs` | 5 |
 | `runPlan` 單階管線之出口數與 adapterId 展開點 | `grep -c "return done(" src/runPlan.mjs`；`grep -c "\.\.\.stamp" src/runPlan.mjs` | 5（4 個失敗出口＋1 個成功出口）皆經 `done()`；`...stamp` 只出現 2 次（`done` 內對紀錄與結果各展開一次）。此前以 `rec: { method, ...stamp` 計數，只數得到已套者，新出口漏套時照樣回 5（複審指出） |
 | Chromium 系之啟動一律經 w-playwright（w-playwright 帳本 R-PW-ONLY） | ``rg -n --glob '*.{mjs,js}' --glob '!**/node_modules/**' --glob '!**/dist/**' "(from\s+\|import\(\s*\|require\(\s*)['\"\`]playwright(-core)?['\"\`/]" .``；`rg -n --glob '**/package.json' --glob '!**/node_modules/**' '"playwright(-core)?"\s*:' .`；防空集合：同一正則對 w-playwright 之 `src/_pw.mjs` 須命中 | 0／0（2026-11-13 遷移後；`src`、`test`、`toolg`、根目錄腳本、含動態 import）。`dist/` 於發布時重產，不在範圍 |
-| 可達瀏覽器之測試檔皆裝基底拒絕替身 | `npx mocha --no-parallel test/unit-browserGuard.test.mjs`（「接線盤點」諸案：以匯入封閉集取代原 `rg` 指令；2026-12-04 起） | 21 檔：16 檔直接匯入 `noBrowser`、5 個需瀏覽器之檔經 `sharedChrome`；另工具 `fetchedAtRunner`（動態匯入）。新增者未加即判紅 |
+| 可達瀏覽器之測試檔皆裝基底拒絕替身 | `npx mocha --no-parallel test/unit-browserGuard.test.mjs`（「接線盤點」諸案：以匯入封閉集取代原 `rg` 指令；2026-12-04 起） | 25 檔（2026-12-09 以 `test/tools/importGraph.mjs` 之 `closureOf` 實算）：20 檔直接匯入 `noBrowser`（19 個測試檔＋工具 `fetchedAtRunner`〔動態匯入〕）、5 個需瀏覽器之測試檔經 `sharedChrome`。本欄舊值「21 檔：16＋5」於本輪前已過時（本輪新增之 `unit-allowHeaded` 為其中 1 檔）。新增者未加即判紅 |
 | 瀏覽器啟動點全集（R-PW-WIRING） | `rg -n "wpw\.(launchChromium\|launchChromiumPersistent)\(" src` | 1：`src/runPlaywright.mjs` 之 `_runOnce`（無頭、有頭兩階以 `cfg.launch` 區分）。接線測試 `unit-playwrightWiring` 逐階斷言；逐點變異（改回不經 wpw 之寫法）見經驗八 |
+| 含有頭階（`headed`）之計畫站點全集與其准否剔除（R-ALLOW-HEADED） | `rg -c "'headed'" src/buildPlan.mjs`（得 7 行：4 個計畫站點＋`STEPS` 之鍵 1＋`METHOD_OPTIONS` 之值 1＋JSDoc 範例 1，後三者不是計畫站點）；`rg -n "pick\(\[[^]]*'headed'" src/buildPlan.mjs`（計畫站點）；`rg -n "headed" src --glob '!buildPlan.mjs' --glob '!fetchWeb*.mjs' -l`（其餘觸及有頭階之檔）；`rg -n "allowHeaded" src` | 計畫站點 **4**（`requiresHeaded`、`requiresJsRedirect`、`requiresHeadless`、階梯）＋指定 `method:'playwright-headed'` 經 `METHOD_OPTIONS` 之 1 處＝**5 條路徑**，皆經同一個 `pick`，剔除只在 `pick` 內（`allowHeaded` 之程式讀寫只在 `fetchWeb.mjs` 之 `getOptBool` 與 `buildPlan.mjs` 之參數；`runPlan.mjs`、`constants.mjs` 之命中僅為註解與 `reason` 字串，`runPlan` 不讀該值）。`requiresCamofox`、指定 `curl`／`playwright`／`camofox` 不含有頭階（不適用）。守門 `test/unit-allowHeaded.test.mjs` 逐站點斷言計畫鍵序列與逐站點變異（見該檔頭） |
 | jsdom 使用站點全集與其接線（R-JSDOM-QUIET：解析不執行 script、不載子資源、不寫呼叫端 console） | `rg -c "new JSDOM\(" src`；`rg -c "new VirtualConsole\(\)" src`；`rg -c "^\s*(runScripts\|resources\|pretendToBeVisual)\s*:" src`（防空集合：把 `src/parseArticle.mjs` 之 `virtualConsole` 選項去掉之副本，第二條須減為 0） | 1／1／0（2026-11-14，jsdom 31.0.0；站點為 `src/parseArticle.mjs` 之 `new JSDOM`）。接線測試 `unit-parseArticle` 之「src內jsdom使用站點之接線」兩案由程式碼取得站點全集、逐點斷言（新增站點先紅）；逐點變異（去掉 `virtualConsole`；加 `resources:'usable'`）見經驗九。**日後若為任一站點設 `runScripts`／`resources`，須重新決定哪些 jsdomError 要轉印，並重跑經驗九之等價比對** |
 
 **R-OPT-READ（呼叫端 opt 一律經 `src/getOpt.mjs`；2026-12-05）**
@@ -54,6 +55,19 @@
 - 接線盤點（`test/unit-browserGuard.test.mjs`）：匯入封閉集到 `src/runPlaywright.mjs` 之測試檔與工具含 `noBrowser`；匯入 `child_process` 之測試檔含 `browserGuard`；`setBrowserTypeForTest` 只在 `noBrowser`、`sharedChrome`、`unit-playwrightWiring`；測試不呼叫 `launchChromium`、`test`／`src` 不直接匯入 `playwright`／`puppeteer`。
 - 測試中以子行程驗「解析不到安裝版」時，`PROGRAMFILES` 須與 `ProgramW6432` 一併指定（Windows 以後者覆蓋前者）。
 
+**R-ALLOW-HEADED（`opt.allowHeaded`：呼叫端可禁止升到 Playwright 有頭階；2026-12-09，排程第 1049 項、Gitea #324 之使用端需求）**
+
+- 動機：無人值守之呼叫（子代理、排程）以 `method:'auto'`（含四條網域分流）遇 403／挑戰頁即升到 `playwright-headed`，於使用者桌面開出可見之瀏覽器視窗；原先無「不准升到有頭」之選項，呼叫端亦無法在不重寫網域分流之下排除該階（指定單一 `method` 會同時失去分流與轉址旗標）。**機制歸套件、要不要有頭歸呼叫端**（`CLAUDE.md` 原則一）。
+- 規則：
+  1. `opt.allowHeaded`（Boolean，預設 `true`＝既有行為）由 `fetchWeb` 經 `getOptBool` 讀一次；給了而非布林者視為未給、採 `true`（與既有布林選項一致，主控跨套件規格〈輸入參數之檢測機制〉K3；本鍵不屬該規格 §4 之 K3 例外鍵）。
+  2. `false` 時 `buildPlan(url, method, doInspect, hasFetchAdapter, allowHeaded)` 自**全部**含 `headed` 之計畫剔除該階，其餘階之次序不變（剔除只在 `pick`，單一擁有者）。計畫仍是純資料：`allowHeaded` 以參數傳入，`buildPlan` 不捕捉 opt、不讀共享狀態；被剔除之階以 `skips: [{ at, rec }]` 回報（`at`＝該階原位在剔除後計畫中之索引）。
+  3. 被剔除之階於結果之 `attempts` 留一列 `{ method: 'playwright-headed', status: 'skipped', reason: 'headed-not-allowed', message }`，由 `runPlan` 於輪到原位時推入（**只在階梯實際走到該階之位置時出現**；前一階已成功、或 adapter 收攤而未續走者不出現）。`status` 值域由三種增為四種（第四種只在 `allowHeaded:false` 時出現，既有呼叫端不受影響）。
+  4. 明給 `method:'playwright-headed'` 而 `allowHeaded:false`：兩者矛盾以禁止為準——不啟動任何瀏覽器，回 `status:'error'`、`reason:'headed-not-allowed'`、`attempts` 為該略過列，不 reject。**例外為命中之 adapter 之 fetch 階**：它照常先行（`opt.method` 本不影響 adapter，見 `fetchWeb` JSDoc；adapter 不是瀏覽器，禁止未被違反），故 adapter 成功即回其成功結果；adapter 宣告 `fallback:false` 而收攤者回該 adapter 自報之 `reason`、無略過列；adapter 失敗而續走者才輪到略過列（頂層 `reason` 為 `headed-not-allowed`）。三種皆有測試鎖住。
+  5. 本鍵之 log：`allowHeaded:false` 時網域分流之說明文字不得宣稱「跳到 playwright-headed」（`requiresHeaded` 分流）；階梯跳過有頭階時印一行略過訊息（受 `useShowLog` 控制）。`allowHeaded` 未給或 `true` 時計畫、`attempts`、log 文字逐字不變。
+  6. 不在範圍：Camofox 階（其 server 以無頭啟動）；使用端直接呼叫之 `fetchWebByPlaywrightHead`（那是明確要求有頭之呼叫，不經計畫）。
+- 站點全集與盤點：見上方盤點指令表之「含有頭階之計畫站點全集」列；5 條路徑（一般階梯、`requiresHeaded`、JS 轉址、SPA、指定 `playwright-headed`）。新增任一含 `headed` 之計畫路徑時，須經同一個 `pick`。
+- 守門：`test/unit-allowHeaded.test.mjs`（`buildPlan` 5 路徑 × 2 值之計畫鍵序列與略過資料；`fetchWeb` 以 `_fetchers` 替身驗 `playwrightHead` 呼叫次數、`attempts`、camofox 照常、`true`／未給與修改前逐字相同、矛盾組合、非布林之處置）。
+
 ## 〇、輸入空間之軸（建表與審查的起點）
 
 凡要對本套件建笛卡兒表（全域 §2.1 第 3 條），軸取自下表；**成員數以 grep 自碼取得，不憑記憶**。
@@ -68,7 +82,9 @@
 | 判識型別 | 5：pass／captcha／verify／redirect／empty | `constants.mjs` 之 `DETECT_*`；使用端可註冊者為其中 4 種（不含 pass） |
 | 證據形態 | 2：structural／semantic | `DETECTORS` 各項之 `evidence` |
 | 證據強度 | 2：strong／weak | `DETECTORS` 各項之 `strength`；**僅內建有此軸**，使用端判識器不受內容量閘門管轄 |
-| 失敗歸因 | 24 | `constants.mjs` 之 `REASONS`（含四種判識型別——它們經 `reason: inspection.type` 流入同一欄位） |
+| 失敗歸因 | 25 | `constants.mjs` 之 `REASONS`（含四種判識型別——它們經 `reason: inspection.type` 流入同一欄位） |
+| 有頭階之准否（`opt.allowHeaded`） | 2：`true`（預設，既有行為）／`false`（剔除有頭階）；非布林視為未給 | `fetchWeb.mjs` 之 `getOptBool(opt, 'allowHeaded', true)`；與抓取方法軸（指定 `playwright-headed`）、網域分流軸（5 條計畫路徑）交叉，見 R-ALLOW-HEADED |
+| `attempts` 紀錄之 `status` | 4：`success`／`failed`／`blocked`／`skipped`（只在 `allowHeaded:false` 之有頭階略過列出現） | `finalizeResult.summarizeFail`、`runPlan._runStep`、`buildPlan.pick` 之 `skips` |
 | 站台特化規則 | `routeByUrl` 5 組（11 條）＋ `inspectHtml` 3 條 ＋ `defaultAdapters` 3 個（gelonghui／bloomberg／msn）＋ `fetchMsn` 1 份 | 以 `auditSiteRules` 盤點；`inspectHtml` 側原為 5 條，站台名 msn／google news 已自 `WRAPPER_TITLES` 移除 |
 | 內建 adapter 清單之取捨 | 3：可逐站覆寫／整份停用（`useDefaultAdapters:false`）／剔除某一個（停用後以匯出之 `defaultAdapters` 過濾） | `fetchWeb.mjs` 組合 adapters 處 |
 | 解析路徑 | 3：Readability／內建 adapter／使用端 adapter | `parseArticle` ＋ `findAdapter` |
@@ -141,6 +157,7 @@
 | 合成 HTML 之符號轉義 | `src/escHtml.mjs` | `snapshotToHtml`、`extractPageContent`、`fetchMsn` 共用；`useNamedReferences` 使 `estimateVisibleText` 以一字計撇號 |
 | Camofox 行程樹終止與就緒等待 | `src/runCamofoxAttempt.mjs`（wsemi `execProcessKillPid`、`waitFun` `timeoutMs`） | 不自寫 `taskkill`／行程群組訊號／輪詢迴圈 |
 | 抓取器註冊表 | `src/runPlan.mjs` 之 `FETCHER_BY_KEY` | 四套命名的唯一交會點 |
+| 有頭階之准否剔除與其略過紀錄之內容 | `src/buildPlan.mjs` 之 `pick` | 5 條含有頭階之計畫路徑皆經此；`runPlan` 只依 `skips` 之 `at` 於原位推入紀錄，不判斷「為何略過」。`reason`／`message` 於此一處決定（R-ALLOW-HEADED） |
 | 測試環境開關 | `test/tools/env.mjs` | `hasChrome` 例外，留在自己的檔（理由見該檔）。含 `WFETCHWEB_REAL_CHROME`、`WFETCHWEB_REAL_CHROME_HEADED`（R-TEST-BROWSER） |
 | 測試不得啟動安裝版瀏覽器之守門 | `test/tools/browserGuard.mjs` | 判定（`judgeLaunch`、`isShellLaunch`）與回報（使案例失敗）一處決定；`noBrowser` 匯入即生效 |
 | 瀏覽器之啟動（參數合併、守門、Playwright 版本） | 自有套件 `w-playwright`（`wpw.launchChromium`） | 本套件只決定 `cfg.launch`（各階之 headless／channel／args），唯一啟動點為 `src/runPlaywright.mjs` 之 `_runOnce`；不直接依賴 `playwright`／`playwright-core`（版本由 w-playwright 精確釘定） |
