@@ -1,13 +1,13 @@
 {
   "name": "w-fetch-web",
-  "version": "1.0.92",
+  "version": "1.0.93",
   "description": "抓取網頁文章並解析標題內文,受阻時升級為瀏覽器抓取之工具",
   "main": "dist/w-fetch-web.umd.js",
   "dependencies": {
     "@askjo/camofox-browser": "1.13.1",
     "@mozilla/readability": "^0.6.0",
     "jsdom": "^31.0.1",
-    "w-playwright": "^1.0.14",
+    "w-playwright": "^1.0.15",
     "wsemi": "^1.9.112"
   },
   "devDependencies": {
