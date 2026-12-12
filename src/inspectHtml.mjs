@@ -1,9 +1,11 @@
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import ispm from 'wsemi/src/ispm.mjs'
 import estimateVisibleText from './estimateVisibleText.mjs'
 import { DETECT_PASS, DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY } from './constants.mjs'
 import { CHALLENGE_RESOURCES } from './challengeResources.mjs'
-import { isValidDetector, normalizeDetector, ORIGIN_CUSTOM } from './detectorContract.mjs'
+import { detectorReadMessage, readDetectors, ORIGIN_CUSTOM } from './detectorContract.mjs'
 import { getOptStr, getOptArr, getOptBool } from './getOpt.mjs'
 import errText from './errText.mjs'
 import { unescQuotes } from './escHtml.mjs'
@@ -308,6 +310,15 @@ let DETECTORS = [
 ]
 
 
+//標記Promise之拒絕已被處理, 避免成為未處理之拒絕(只用於已由ispm判為Promise者)
+function _swallow(p) {
+    try {
+        p.then(() => {}, () => {})
+    }
+    catch {}
+}
+
+
 /**
  * 由網頁原始HTML檢測頁面是否為有效內容
  *
@@ -349,9 +360,20 @@ function inspectHtml(html, opt = {}) {
     //使用端判識器排於內建之前, 與adapter之覆寫順序一致。
     //內建清單之關鍵字全為英文, 中文與其他語系之攔阻頁只能靠呼叫端自行補充——
     //套件的發版次數必然少於安裝方遇到新情況的次數, 故此處提供機制而非追加清單
-    let custom = getOptArr(opt, 'detectors', [])
-        .filter(isValidDetector)
-        .map(normalizeDetector)
+    //
+    //使用端判識器之欄位與陣列由detectorContract讀一次成快照(readDetectors), 讀取拋錯只略過該項並警告,
+    //不使本函數(公開匯出)拋錯, 亦不使fetchWeb reject
+    let useShowLog = getOptBool(opt, 'useShowLog', true)
+    let rd = readDetectors(getOptArr(opt, 'detectors', []))
+    let custom = rd.detectors
+    if (useShowLog) {
+        if (rd.listUnreadable) {
+            console.warn('[inspectHtml] ' + detectorReadMessage() + ' — skipped')
+        }
+        for (let s of rd.skipped) {
+            console.warn('[inspectHtml] ' + detectorReadMessage(s.index, s.key) + ' — skipped')
+        }
+    }
 
     //builtin=false時只跑使用端註冊者
     //
@@ -389,8 +411,21 @@ function inspectHtml(html, opt = {}) {
             hit = d.test(c)
         }
         catch (err) {
-            if (getOptBool(opt, 'useShowLog', true) && d.id) {
+            if (useShowLog && d.id) {
                 console.warn('[inspectHtml] detector ' + d.id + ' error: ' + errText(err) + ' — skipped')
+            }
+            continue
+        }
+
+        //test須為同步函數
+        //原本: test回傳Promise(如async函數)時, Promise物件恆為truthy, 每個頁面都被判為攔阻;
+        //      其reject更成為未處理之拒絕, Node預設模式下使整個行程結束
+        //現在: 標記該Promise之拒絕已被處理, 略過該項並警告(同test拋錯之處置)
+        //安裝方須配合: test改為同步函數; 需要非同步資訊者於註冊前自行取得, 經閉包帶入
+        if (ispm(hit)) {
+            _swallow(hit)
+            if (useShowLog && d.id) {
+                console.warn('[inspectHtml] detector ' + d.id + ' error: test must be synchronous — skipped')
             }
             continue
         }
@@ -404,8 +439,20 @@ function inspectHtml(html, opt = {}) {
                 message = isfun(d.message) ? d.message(c) : d.message
             }
             catch (err) {
-                if (getOptBool(opt, 'useShowLog', true) && d.id) {
+                if (useShowLog && d.id) {
                     console.warn('[inspectHtml] detector ' + d.id + ' message error: ' + errText(err))
+                }
+                message = 'detector ' + (d.id || d.type) + ' matched'
+            }
+
+            //message須為字串: 回傳Symbol或無原型物件時, 下游之字串串接與遮罩會拋TypeError而使fetchWeb reject;
+            //回傳Promise(如async函數)者同時標記其拒絕已被處理
+            if (!isstr(message)) {
+                if (ispm(message)) {
+                    _swallow(message)
+                }
+                if (useShowLog && d.id) {
+                    console.warn('[inspectHtml] detector ' + d.id + ' message error: message must be a string')
                 }
                 message = 'detector ' + (d.id || d.type) + ' matched'
             }

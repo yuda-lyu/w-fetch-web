@@ -56,6 +56,18 @@ import { DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY } from './
 //因為adapter是**內容來源**，壞掉就取不到正確內容，必須讓呼叫端知道。
 //判識器則是**補充保護**：一個判識器拋錯不該使整次抓取失敗，故攔下後略過該項、
 //其餘判識器照常運作，並於showLog開啟時輸出警告
+//
+//── 讀取契約：欄位於本模組讀一次成快照，與adapterContract同型 ──
+//原本: 檢核(isValidDetector)與正規化(normalizeDetector)各讀一次使用端物件之欄位，取值器拋錯、
+//      陣列之索引取值器或疊代器拋錯皆使fetchWeb(或公開匯出之inspectHtml)拋錯或reject；
+//      message函數回傳Symbol或無原型物件時，於字串串接處拋TypeError而使fetchWeb reject；
+//      test回傳Promise時，Promise恆為truthy，每個頁面都被判為攔阻，其reject更成為未處理之拒絕
+//為何不足: 判識器是補充保護，不該因使用端之判識器寫壞而中斷整次抓取；檢查之值與使用之值亦分兩次讀取
+//現在: 各欄於readDetector讀一次(順序type、message、test、evidence、id)，讀取拋錯者只略過該項，
+//      其餘判識器照常運作(readDetectors逐項隔離，陣列本身讀不到則整批略過)；
+//      快照之函數欄(message、test)以使用端原物件為this呼叫；
+//      message(函數)回傳之值非字串時，inspectHtml改用固定訊息；test回傳Promise者略過該項並警告
+//安裝方須配合: test須為同步函數；message須回傳字串；取值器須能安全讀取
 
 
 let VALID_TYPES = Object.freeze([DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY])
@@ -65,10 +77,159 @@ let VALID_TYPES = Object.freeze([DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT,
 let ORIGIN_CUSTOM = 'custom'
 
 
+//函數欄之快照包裝：保住this為使用端原物件
+function _bindMethod(f, entry) {
+    return (...args) => Reflect.apply(f, entry, args)
+}
+
+
+//讀取拋錯時之警告詞彙(本模組為其單一擁有者)：index為undefined表整個陣列讀不到，key為空表整個條目讀不到
+function detectorReadMessage(index, key) {
+    if (index === undefined) {
+        return 'invalid opt.detectors: must be a readable array'
+    }
+    return 'invalid opt.detectors[' + index + ']' + (key ? '.' + key : '') + ': must be a readable value'
+}
+
+
+/**
+ * 讀取並檢核使用端判識器，回傳正規化之快照
+ *
+ * 檢核準則：物件、type為既有值域之一、message為非空字串或函數、test為函數；各欄只讀一次，
+ * 補上預設之evidence與id並標記來源。本函數不拋錯
+ *
+ * @param {*} entry 輸入待讀取之判識器
+ * @returns {Object} 回傳結果物件，合法時為{type:'ok',detector}；不合法為{type:'invalid'}；欄位讀取拋錯為{type:'unreadable',key}，key為拋錯之欄位名(整個條目讀不到時為空字串)
+ * @example
+ *
+ * import { readDetector } from './src/detectorContract.mjs'
+ *
+ * console.log(readDetector({ type: 'captcha', message: 'x', test: () => true }).type, readDetector({ type: 'x' }).type)
+ * // => 'ok' 'invalid'
+ *
+ */
+function readDetector(entry) {
+
+    //key為目前正在讀取之欄位, 拋錯時據以回報
+    let key = ''
+
+    try {
+
+        if (!isobj(entry)) {
+            return { type: 'invalid' }
+        }
+
+        //type須為既有值域內之一, 否則呼叫端會收到自己認不得的type
+        key = 'type'
+        let type = entry.type
+        if (!VALID_TYPES.includes(type)) {
+            return { type: 'invalid' }
+        }
+
+        //message可為字串或函數
+        key = 'message'
+        let message = entry.message
+        if (!isestr(message) && !isfun(message)) {
+            return { type: 'invalid' }
+        }
+
+        key = 'test'
+        let test = entry.test
+        if (!isfun(test)) {
+            return { type: 'invalid' }
+        }
+
+        key = 'evidence'
+        let evidence = entry.evidence
+
+        key = 'id'
+        let id = entry.id
+
+        return {
+            type: 'ok',
+            detector: {
+                type,
+                message: isfun(message) ? _bindMethod(message, entry) : message,
+                test: _bindMethod(test, entry),
+
+                //未標evidence時視為semantic, 落在安全側: 合成內容亦比對, 寧可多擋
+                evidence: evidence === 'structural' ? 'structural' : 'semantic',
+
+                //來源標記, 不取自輸入; 判識流程據此得知內容量閘門不適用
+                origin: ORIGIN_CUSTOM,
+                id: isestr(id) ? id : 'custom',
+            },
+        }
+    }
+    catch {
+        return { type: 'unreadable', key }
+    }
+}
+
+
+/**
+ * 讀取判識器陣列，回傳通過檢核之快照清單與被略過之項目
+ *
+ * 逐項隔離：一項讀取拋錯只略過該項。沿用Array.prototype.filter之語意略過陣列之空洞。
+ * 陣列本身讀不到(length拋錯)時，回傳listUnreadable為true。本函數不拋錯
+ *
+ * @param {Array} list 輸入判識器陣列
+ * @returns {Object} 回傳結果物件{detectors,skipped,listUnreadable}，detectors為通過檢核之快照陣列，skipped為被略過之{index,key}陣列(僅讀取拋錯者，不合法者不列)，listUnreadable為陣列本身是否讀不到
+ * @example
+ *
+ * import { readDetectors } from './src/detectorContract.mjs'
+ *
+ * let r = readDetectors([{ type: 'captcha', message: 'x', test: () => true }, { type: 'x' }])
+ * console.log(r.detectors.length, r.skipped, r.listUnreadable)
+ * // => 1 [] false
+ *
+ */
+function readDetectors(list) {
+
+    let detectors = []
+    let skipped = []
+
+    let n = 0
+    try {
+        n = list.length
+    }
+    catch {
+        return { detectors, skipped, listUnreadable: true }
+    }
+
+    for (let i = 0; i < n; i++) {
+
+        let entry
+        try {
+
+            //空洞不是條目(同filter), 不讀
+            if (!(i in list)) {
+                continue
+            }
+            entry = list[i]
+        }
+        catch {
+            skipped.push({ index: i, key: '' })
+            continue
+        }
+
+        let r = readDetector(entry)
+        if (r.type === 'ok') {
+            detectors.push(r.detector)
+        }
+        else if (r.type === 'unreadable') {
+            skipped.push({ index: i, key: r.key })
+        }
+    }
+
+    return { detectors, skipped, listUnreadable: false }
+}
+
+
 /**
  * 檢核使用端判識器是否符合契約
  *
- * 不合法者一律略過而非拋錯，與adapter之處置一致
+ * 不合法者一律略過而非拋錯，與adapter之處置一致；欄位讀取拋錯者亦視為不合法
  *
  * @param {*} detector 輸入待檢核之判識器
  * @returns {Boolean} 回傳是否合法之布林值
@@ -84,36 +245,18 @@ let ORIGIN_CUSTOM = 'custom'
  *
  */
 function isValidDetector(detector) {
-
-    if (!isobj(detector)) {
-        return false
-    }
-
-    //type須為既有值域內之一, 否則呼叫端會收到自己認不得的type
-    if (!VALID_TYPES.includes(detector.type)) {
-        return false
-    }
-
-    //message可為字串或函數
-    if (!isestr(detector.message) && !isfun(detector.message)) {
-        return false
-    }
-
-    if (!isfun(detector.test)) {
-        return false
-    }
-
-    return true
+    return readDetector(detector).type === 'ok'
 }
 
 
 /**
  * 把使用端判識器正規化為內部形狀，補上預設之evidence並標記來源
  *
- * origin標記為'custom'，供判識流程據以略過內容量閘門，理由見本檔檔頭
+ * origin標記為'custom'，供判識流程據以略過內容量閘門，理由見本檔檔頭。
+ * 未通過檢核(含欄位讀取拋錯)者回傳null，不拋錯
  *
  * @param {Object} detector 輸入已通過檢核之判識器
- * @returns {Object} 回傳正規化後之判識器物件
+ * @returns {Object|null} 回傳正規化後之判識器物件，未通過檢核時為null
  * @example
  *
  * import { normalizeDetector } from './src/detectorContract.mjs'
@@ -123,24 +266,17 @@ function isValidDetector(detector) {
  *
  */
 function normalizeDetector(detector) {
-    return {
-        type: detector.type,
-        message: detector.message,
-        test: detector.test,
-
-        //未標evidence時視為semantic, 落在安全側: 合成內容亦比對, 寧可多擋
-        evidence: detector.evidence === 'structural' ? 'structural' : 'semantic',
-
-        //來源標記, 不取自輸入; 判識流程據此得知內容量閘門不適用
-        origin: ORIGIN_CUSTOM,
-        id: isestr(detector.id) ? detector.id : 'custom',
-    }
+    let r = readDetector(detector)
+    return r.type === 'ok' ? r.detector : null
 }
 
 
 export {
     VALID_TYPES,
     ORIGIN_CUSTOM,
+    detectorReadMessage,
+    readDetector,
+    readDetectors,
     isValidDetector,
     normalizeDetector
 }

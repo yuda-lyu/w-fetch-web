@@ -52,9 +52,9 @@ let REASONS = Object.freeze({
     'camofox-empty': 'Camofox取得之snapshot確實無足量內容(重試無益)',
 
     //解析層失敗
-    'parse-error': 'Readability或adapter之parse拋錯或回傳非法結果',
+    'parse-error': 'Readability或adapter之parse拋錯或回傳非法結果(含回傳值之欄位讀取拋錯)',
     'empty-content': '解析出之正文未達MIN_CONTENT',
-    'adapter-error': 'adapter之match拋錯(顯性回報, 不靜默改用預設解析器)',
+    'adapter-error': 'adapter之match拋錯, 或adapter物件與opt.adapters陣列之欄位讀取拋錯(顯性回報, 不靜默改用預設解析器)',
     'adapter-parse-failed': 'adapter回success:false且未自報reason',
     'adapter-parse-miss': 'adapter命中網域但頁面缺少其預期之結構',
 

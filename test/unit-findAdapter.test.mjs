@@ -1,6 +1,7 @@
 import assert from 'assert'
 import findAdapter from '../src/findAdapter.mjs'
 import { defaultAdapters } from '../src/fetchWeb.mjs'
+import { throwingGetter, flipGetter, countingGetter } from './tools/hostile.mjs'
 import './tools/noBrowser.mjs'
 
 
@@ -299,6 +300,144 @@ describe('findAdapter', function() {
                 Object.isFrozen(defaultAdapters[0]),
             ]
             let rr = [true, true]
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
+
+    //讀取契約: 使用端條目之欄位由adapterContract讀一次成快照, findAdapter之回傳只含快照。
+    //被fake掉者: 無(findAdapter與adapterContract皆為真實程式); 取值器為Object.defineProperty製造之讀取即拋錯物件,
+    //真實情境為使用端之Proxy、類別getter。斷言只比對findAdapter回傳之一般物件, 不把使用端物件放進實際值
+    describe('讀取契約: 欄位與陣列之讀取拋錯回報為error, 不reject', function() {
+
+        //取結果並斷言未reject(固定訊息, 修前版成為斷言失敗而非崩潰)
+        let find = async (url, adapters) => {
+            let t = null
+            let rejected = false
+            try {
+                t = await findAdapter(url, adapters)
+            }
+            catch {
+                rejected = true
+            }
+            assert.ok(!rejected, 'findAdapter rejected')
+            return t
+        }
+
+        for (let key of ['id', 'match', 'parse', 'fetch']) {
+            it(`第2筆之${key}取值器拋錯: 回error, 訊息指出索引1與欄位, 不續試後續adapter`, async function() {
+                let miss = { id: 'miss', match: /zzz/, parse: pz }
+                let bad = throwingGetter({ id: 'bad', match: /a\.com/, parse: pz, fetch: () => ({ status: 'skip' }) }, key)
+                let good = { id: 'good', match: /a\.com/, parse: pz }
+                let t = await find('https://a.com/', [miss, bad, good])
+                let r = t
+                let rr = { type: 'error', id: undefined, message: `invalid opt.adapters[1].${key}: must be a readable value` }
+                assert.strict.deepEqual(r, rr)
+            })
+        }
+
+        for (let key of ['inspect', 'fallback']) {
+            it(`命中者之${key}取值器拋錯: 回error, 訊息指出索引與欄位`, async function() {
+                let hit = throwingGetter({ id: 'h', match: /a\.com/, parse: pz }, key)
+                let t = await find('https://a.com/', [{ id: 'miss', match: /zzz/, parse: pz }, hit])
+                let r = t
+                let rr = { type: 'error', id: undefined, message: `invalid opt.adapters[1].${key}: must be a readable value` }
+                assert.strict.deepEqual(r, rr)
+            })
+
+            it(`未命中者之${key}取值器不被讀取: 不影響其後之命中`, async function() {
+                let unmatched = { id: 'u', match: /zzz/, parse: pz }
+                let c = countingGetter(unmatched, key, false)
+                let good = { id: 'good', match: /a\.com/, parse: pz }
+                let t = await find('https://a.com/', [unmatched, good])
+                let r = [t.type, t.adapter.id, c.count()]
+                let rr = ['hit', 'good', 0]
+                assert.strict.deepEqual(r, rr)
+            })
+        }
+
+        it('命中者之inspect與fallback併入回傳之快照(只認嚴格值, 原樣保留)', async function() {
+            let t = await find('https://a.com/', [{ id: 'a', match: /a\.com/, parse: pz, inspect: false, fallback: false }])
+            let r = [t.adapter.inspect, t.adapter.fallback]
+            let rr = [false, false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('陣列之索引取值器拋錯: 回error與整個陣列讀不到之詞彙(不視為空陣列而miss)', async function() {
+            let list = [{ id: 'a', match: /a\.com/, parse: pz }]
+            throwingGetter(list, '0')
+            let t = await find('https://a.com/', list)
+            let r = t
+            let rr = { type: 'error', id: undefined, message: 'invalid opt.adapters: must be a readable array' }
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('陣列之疊代器拋錯: 回error與整個陣列讀不到之詞彙', async function() {
+            let list = [{ id: 'a', match: /a\.com/, parse: pz }]
+            list[Symbol.iterator] = function() {
+                throw new Error('iter')
+            }
+            let t = await find('https://a.com/', list)
+            let r = t
+            let rr = { type: 'error', id: undefined, message: 'invalid opt.adapters: must be a readable array' }
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('命中回傳之adapter為快照而非使用端原物件, 且只含id、match、parse、fetch、inspect、fallback六欄', async function() {
+            let a = { id: 'a', match: /a\.com/, parse: pz, extra: 'x' }
+            let t = await find('https://a.com/', [a])
+            let r = [t.adapter !== a, Object.keys(t.adapter).sort()]
+            let rr = [true, ['fallback', 'fetch', 'id', 'inspect', 'match', 'parse']]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('match之函數以使用端原物件為this呼叫(物件字面量與類別實例), ctx為其回傳值', async function() {
+            class Cls {
+                #pat = /b\.com/
+                id = 'cls'
+                match(u) {
+                    return this.#pat.test(u) ? { from: 'cls' } : null
+                }
+                parse() {
+                    return { success: true }
+                }
+            }
+            let lit = {
+                id: 'lit',
+                pat: /a\.com/,
+                match(u) {
+                    return this.pat.test(u) ? { from: 'lit' } : null
+                },
+                parse: pz,
+            }
+            let t1 = await find('https://a.com/', [lit, new Cls()])
+            let t2 = await find('https://b.com/', [lit, new Cls()])
+            let r = [[t1.type, t1.ctx], [t2.type, t2.ctx]]
+            let rr = [['hit', { from: 'lit' }], ['hit', { from: 'cls' }]]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('match與id各恰讀一次: 第二次讀取會拋錯之取值器不影響命中', async function() {
+            let a = { id: 'a', parse: pz }
+            flipGetter(a, 'match', () => true, () => {
+                throw new Error('second read')
+            })
+            flipGetter(a, 'id', 'first', () => {
+                throw new Error('second read')
+            })
+            let t = await find('https://a.com/', [a])
+            let r = [t.type, t.adapter.id]
+            let rr = ['hit', 'first']
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('命中後使用端改寫原物件之欄位, 已回傳之快照不變', async function() {
+            let a = { id: 'old', match: /a\.com/, parse: () => 'old-parse' }
+            let t = await find('https://a.com/', [a])
+            a.id = 'new'
+            a.parse = () => 'new-parse'
+            let r = [t.adapter.id, t.adapter.parse()]
+            let rr = ['old', 'old-parse']
             assert.strict.deepEqual(r, rr)
         })
 

@@ -20,6 +20,14 @@ import http from 'http'
 function camofoxServerFake(opt = {}) {
     return new Promise((resolve) => {
 
+        //防線: 受測物起真server時, 呼叫端環境之CAMOFOX_BIND_HOST會原樣傳給它(未設才由套件代設127.0.0.1)。
+        //該值若為127.0.0.1以外者, 本夾具(綁127.0.0.1)即佔不住真server所綁之位址, 真server會綁成功並起真Camoufox,
+        //故於此即失敗而不往下起夾具(不改呼叫端之process.env, 由開發者自行移除該變數)
+        let bindEnv = String(process.env.CAMOFOX_BIND_HOST || '').trim()
+        if (bindEnv !== '' && bindEnv !== '127.0.0.1') {
+            throw new Error('process.env.CAMOFOX_BIND_HOST is set to a value other than 127.0.0.1: the fake server cannot hold the port, and the real camofox server would start; unset it before running tests')
+        }
+
         let snapshots = opt.snapshots || []
         let tabId = opt.tabId || 'tab-1'
         let failCreate = opt.failCreate === true
@@ -87,9 +95,11 @@ function camofoxServerFake(opt = {}) {
             send(404, { error: 'not found' })
         })
 
-        //不指定host以同時涵蓋localhost解析為127.0.0.1與::1之情形
+        //監聽位址須與受測物起真server時所綁者相同(127.0.0.1), 同埠同位址真server才會EADDRINUSE而退出。
+        //原本不指定host(綁萬用位址::): Windows上另一行程綁127.0.0.1同埠亦成功(2026-12實測),
+        //受測物改為令真server綁127.0.0.1後, 該夾具即佔不住埠, 測試會起真Camoufox
         //port給0代表由系統指派, 給定值則綁該埠(用於驗證受測端之預設埠)
-        server.listen(opt.port || 0, () => {
+        server.listen(opt.port || 0, '127.0.0.1', () => {
             resolve({
                 port: server.address().port,
                 requests,

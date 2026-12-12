@@ -31,6 +31,9 @@ let SNAPSHOT_MIN_CHARS = 50
  * 對server之每次HTTP請求皆有15秒硬上限，逾時即abort，不因server無回應而永久等待；
  * 單次嘗試之server啟動與清理皆由runCamofoxAttempt完成，故重試退避期間不會佔用該埠
  *
+ * 起server時之環境變數：當機回報預設關閉(傳CAMOFOX_CRASH_REPORT_ENABLED=false；只有呼叫端行程之同名環境變數為true時才開啟)，
+ * 綁定位址預設127.0.0.1(呼叫端行程已設CAMOFOX_BIND_HOST者原樣傳入)，其餘環境變數原樣傳入；細節見runCamofoxAttempt之buildServerEnv
+ *
  * 該套件之server.js無任何export且於top-level即無條件listen，故只能spawn為子行程執行，
  * 不可直接import；解析不到安裝位置時回傳reason='camofox-not-found'。
  *

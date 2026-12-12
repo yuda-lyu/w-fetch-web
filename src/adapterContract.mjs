@@ -12,7 +12,7 @@ import { MIN_CONTENT } from './constants.mjs'
 //opt.adapters JSDoc、parseArticle之實作)，任一處修改都不會讓另外兩處失效，
 //故文件、範例、測試三者只能各自從實作反推。凡契約有變，只改本模組。
 //
-//── 輸入契約(由isValidAdapter把關，不合法者略過而非拋錯) ──
+//── 輸入契約(由readAdapter把關，isValidAdapter為其布林投影；不合法者略過而非拋錯) ──
 //  id       非空字串，供稽核與錯誤訊息使用
 //  match    RegExp(以test判定)或函數(回傳truthy即命中，其回傳值作為ctx傳給parse與fetch)
 //  parse    函數，簽章為(html, url, ctx)；與fetch至少須有其一
@@ -88,10 +88,175 @@ import { MIN_CONTENT } from './constants.mjs'
 //  parse拋錯或async reject → reason='parse-error'，不使fetchWeb reject
 //  match拋錯 → reason='adapter-error'，**顯性回報而不靜默改用預設解析器**
 //    (由findAdapter負責；靜默回退會讓呼叫端出現非預期的處理管線階段)
+//  adapter物件(或opt.adapters陣列)之欄位讀取拋錯 → reason='adapter-error'，同上不靜默改用預設解析器
+//    (讀取由本模組之readAdapter、readAdapterFlags、readAdapterList負責，見下方「讀取契約」)
+//  parse回傳值之欄位讀取拋錯 → reason='parse-error'(由normalizeParsed負責)
+//
+//── 讀取契約：使用端物件之欄位於本模組讀一次成快照，下游只讀快照 ──
+//原本: 檢核(isValidAdapter)、挑選(findAdapter)、取用(runPlan、parseArticle)各讀一次使用端物件之同一欄位，
+//      id、match、parse、fetch、inspect、fallback之取值器拋錯、opt.adapters之陣列疊代拋錯，皆使fetchWeb reject，
+//      違反「不會reject」之契約；useDefaultAdapters:false時陣列讀取拋錯更被視為空陣列，靜默改走預設解析
+//為何不足: 「檢查之值」與「使用之值」是兩次讀取，取值器可使兩者不同(檢核時為字串、取用時拋錯或變Symbol)；
+//      各使用處逐一補try須補八處以上且漏一處即reject
+//現在: 欄位於本模組讀一次(讀取順序id、match、parse、fetch；命中後再讀inspect、fallback)，回傳快照
+//      {id,match,parse,fetch,inspect,fallback}，下游一律只讀快照；快照中之函數欄為包裝函數，
+//      以使用端原物件為this呼叫(類別實例、以this取其他欄位之物件字面量照常可用)，RegExp保留原實例；
+//      讀取拋錯回報為adapter-error，訊息為固定詞彙(invalid opt.adapters[i].key: must be a readable value)，不附取值器之錯誤文字
+//安裝方須配合: 於掛點執行中改寫自身欄位者(如match內改寫parse)，改寫不再影響本次呼叫；取值器須能安全讀取
+
+
+//讀取拋錯時之訊息：index為undefined表整個陣列讀不到，key為空表整個條目讀不到
+//本套件把使用端adapters排於內建之前，故index即opt.adapters之索引
+function adapterReadMessage(index, key) {
+    if (index === undefined) {
+        return 'invalid opt.adapters: must be a readable array'
+    }
+    return 'invalid opt.adapters[' + index + ']' + (key ? '.' + key : '') + ': must be a readable value'
+}
+
+
+//函數欄之快照包裝：保住this為使用端原物件
+function _bindMethod(f, entry) {
+    if (!isfun(f)) {
+        return undefined
+    }
+    return (...args) => Reflect.apply(f, entry, args)
+}
+
+
+/**
+ * 讀取並檢核adapter條目，回傳快照
+ *
+ * 檢核準則同輸入契約(物件、非空字串id、RegExp或函數之match、parse與fetch至少有其一)，各欄只讀一次。
+ * 本函數不拋錯：條目不合法回{type:'invalid'}，欄位讀取拋錯回{type:'unreadable',key}
+ *
+ * @param {*} entry 輸入待讀取之adapter條目
+ * @returns {Object} 回傳結果物件，合法時為{type:'ok',adapter}，其中adapter為快照{id,match,parse,fetch}；不合法為{type:'invalid'}；欄位讀取拋錯為{type:'unreadable',key}，key為拋錯之欄位名(整個條目讀不到時為空字串)
+ * @example
+ *
+ * import { readAdapter } from './src/adapterContract.mjs'
+ *
+ * console.log(readAdapter({ id: 'a', match: /x/, parse: () => ({}) }).type, readAdapter({ id: 'a' }).type)
+ * // => 'ok' 'invalid'
+ *
+ */
+function readAdapter(entry) {
+
+    //key為目前正在讀取之欄位, 拋錯時據以回報
+    let key = ''
+
+    try {
+
+        if (!isobj(entry)) {
+            return { type: 'invalid' }
+        }
+
+        //id為稽核與錯誤訊息來源, 不可省
+        key = 'id'
+        let id = entry.id
+        if (!isestr(id)) {
+            return { type: 'invalid' }
+        }
+
+        //match須為RegExp或函數
+        key = 'match'
+        let match = entry.match
+        let isRe = match instanceof RegExp
+        if (!isRe && !isfun(match)) {
+            return { type: 'invalid' }
+        }
+
+        //parse與fetch至少須有其一: 兩者分屬管線的不同階段, 可只註冊其中之一
+        key = 'parse'
+        let parse = entry.parse
+        key = 'fetch'
+        let fetch = entry.fetch
+        if (!isfun(parse) && !isfun(fetch)) {
+            return { type: 'invalid' }
+        }
+
+        return {
+            type: 'ok',
+            adapter: {
+                id,
+                match: isRe ? match : _bindMethod(match, entry),
+                parse: _bindMethod(parse, entry),
+                fetch: _bindMethod(fetch, entry),
+            },
+        }
+    }
+    catch {
+        return { type: 'unreadable', key }
+    }
+}
+
+
+/**
+ * 讀取命中之adapter之inspect與fallback旗標，併入快照
+ *
+ * 只對命中者呼叫，未命中者不讀(與讀取契約一致)。本函數不拋錯
+ *
+ * @param {Object} entry 輸入使用端原adapter條目
+ * @param {Object} adapter 輸入readAdapter回傳之快照
+ * @returns {Object} 回傳結果物件，成功為{type:'ok',adapter}，其中adapter為併入inspect與fallback之新快照；欄位讀取拋錯為{type:'unreadable',key}
+ * @example
+ *
+ * import { readAdapter, readAdapterFlags } from './src/adapterContract.mjs'
+ *
+ * let entry = { id: 'a', match: /x/, parse: () => ({}), inspect: false }
+ * console.log(readAdapterFlags(entry, readAdapter(entry).adapter).adapter.inspect)
+ * // => false
+ *
+ */
+function readAdapterFlags(entry, adapter) {
+
+    let key = ''
+
+    try {
+        key = 'inspect'
+        let inspect = entry.inspect
+        key = 'fallback'
+        let fallback = entry.fallback
+        return { type: 'ok', adapter: { ...adapter, inspect, fallback } }
+    }
+    catch {
+        return { type: 'unreadable', key }
+    }
+}
+
+
+/**
+ * 讀取adapter陣列為一份一般陣列之複本
+ *
+ * 陣列之索引取值器、疊代器拋錯時回{type:'unreadable'}；非陣列視為空陣列。本函數不拋錯
+ *
+ * @param {*} list 輸入adapter陣列
+ * @returns {Object} 回傳結果物件，成功為{type:'ok',list}，其中list為新建之一般陣列；讀取拋錯為{type:'unreadable'}
+ * @example
+ *
+ * import { readAdapterList } from './src/adapterContract.mjs'
+ *
+ * console.log(readAdapterList([1, 2]).list, readAdapterList('x').list)
+ * // => [ 1, 2 ] []
+ *
+ */
+function readAdapterList(list) {
+    try {
+        if (!Array.isArray(list)) {
+            return { type: 'ok', list: [] }
+        }
+        return { type: 'ok', list: [...list] }
+    }
+    catch {
+        return { type: 'unreadable' }
+    }
+}
 
 
 /**
  * 檢核adapter條目是否符合輸入契約
+ *
+ * 簽章與回傳型別不變且不拋錯：欄位讀取拋錯者視為不合法
  *
  * @param {*} adapter 輸入待檢核之adapter
  * @returns {Boolean} 回傳是否合法之布林值
@@ -104,28 +269,7 @@ import { MIN_CONTENT } from './constants.mjs'
  *
  */
 function isValidAdapter(adapter) {
-
-    if (!isobj(adapter)) {
-        return false
-    }
-
-    //id為稽核與錯誤訊息來源, 不可省
-    if (!isestr(adapter.id)) {
-        return false
-    }
-
-    //match須為RegExp或函數
-    let match = adapter.match
-    if (!(match instanceof RegExp) && !isfun(match)) {
-        return false
-    }
-
-    //parse與fetch至少須有其一: 兩者分屬管線的不同階段, 可只註冊其中之一
-    if (!isfun(adapter.parse) && !isfun(adapter.fetch)) {
-        return false
-    }
-
-    return true
+    return readAdapter(adapter).type === 'ok'
 }
 
 
@@ -196,6 +340,9 @@ function meetsMinContent(content) {
 /**
  * 把adapter之parse回傳值檢核並投影為固定形狀
  *
+ * 回傳值之欄位各只讀一次且整段納入錯誤邊界：欄位為取值器而讀取拋錯時回parse-error(訊息為固定詞彙，不附取值器之錯誤文字)，
+ * 本函數不拋錯
+ *
  * @param {*} parsed 輸入adapter.parse之回傳值
  * @param {String} pre 輸入錯誤訊息前綴字串
  * @returns {Object} 回傳內部結構結果物件，成功時為{success:true,title,content,contentLength}，失敗時為{success:false,reason,message}
@@ -209,42 +356,59 @@ function meetsMinContent(content) {
  */
 function normalizeParsed(parsed, pre) {
 
-    if (!isobj(parsed)) {
-        return { success: false, reason: 'parse-error', message: pre + 'returned invalid result' }
-    }
+    //回傳值之欄位為使用端物件之欄位(可為取值器), 各欄只讀一次且整段納入錯誤邊界:
+    //讀取拋錯不使呼叫端reject, 回報為parse-error(固定詞彙, 不附取值器之錯誤文字)
+    try {
 
-    //success須為嚴格布林, 不以truthiness判定, 否則'false'等字串會被當成功
-    if (!isbol(parsed.success)) {
-        return { success: false, reason: 'parse-error', message: pre + 'returned non-boolean success' }
-    }
+        if (!isobj(parsed)) {
+            return { success: false, reason: 'parse-error', message: pre + 'returned invalid result' }
+        }
 
-    //失敗時保留adapter自述之reason與message供呼叫端辨識, 不可壓成通用空內容
-    if (!parsed.success) {
+        //success須為嚴格布林, 不以truthiness判定, 否則'false'等字串會被當成功
+        let success = parsed.success
+        if (!isbol(success)) {
+            return { success: false, reason: 'parse-error', message: pre + 'returned non-boolean success' }
+        }
+
+        //失敗時保留adapter自述之reason與message供呼叫端辨識, 不可壓成通用空內容
+        if (!success) {
+            let reason = parsed.reason
+            let message = parsed.message
+            return {
+                success: false,
+                reason: isestr(reason) ? reason : 'adapter-parse-failed',
+                message: isestr(message) ? message : pre + 'parse failed',
+            }
+        }
+
+        //內容須通過與Readability路徑相同之最低字數門檻, 否則adapter可回傳空內容卻標記為成功,
+        //使呼叫端取得status:'success'但無正文
+        let rawContent = parsed.content
+        let content = isestr(rawContent) ? rawContent : ''
+        if (!meetsMinContent(content)) {
+            return { success: false, reason: 'empty-content', message: pre + 'content too short (' + content.length + ' chars)' }
+        }
+
+        //投影為白名單, 且contentLength一律由content計算
+        let title = parsed.title
         return {
-            success: false,
-            reason: isestr(parsed.reason) ? parsed.reason : 'adapter-parse-failed',
-            message: isestr(parsed.message) ? parsed.message : pre + 'parse failed',
+            success: true,
+            title: isestr(title) ? title : '',
+            content,
+            contentLength: content.length,
         }
     }
-
-    //內容須通過與Readability路徑相同之最低字數門檻, 否則adapter可回傳空內容卻標記為成功,
-    //使呼叫端取得status:'success'但無正文
-    let content = isestr(parsed.content) ? parsed.content : ''
-    if (!meetsMinContent(content)) {
-        return { success: false, reason: 'empty-content', message: pre + 'content too short (' + content.length + ' chars)' }
-    }
-
-    //投影為白名單, 且contentLength一律由content計算
-    return {
-        success: true,
-        title: isestr(parsed.title) ? parsed.title : '',
-        content,
-        contentLength: content.length,
+    catch {
+        return { success: false, reason: 'parse-error', message: pre + 'returned unreadable result' }
     }
 }
 
 
 export {
+    adapterReadMessage,
+    readAdapter,
+    readAdapterFlags,
+    readAdapterList,
     isValidAdapter,
     wantsInspect,
     wantsFallback,

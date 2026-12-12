@@ -9,21 +9,23 @@ import { fetchedAtLocal } from './fetchedAt.mjs'
  * 由本函數轉換以隔離兩者
  *
  * @param {Object} r 輸入抓取函數之結果物件
- * @returns {Object} 回傳內部結構物件，成功時為{success:true,html,method,snapshot,contentKind}，失敗時為{success:false,method,reason,message}
+ * @returns {Object} 回傳內部結構物件，成功時為{success:true,html,method,snapshot,contentKind,finalUrl,httpCode}，失敗時為{success:false,method,reason,message}
  * @example
  *
  * import { adapt } from './src/finalizeResult.mjs'
  *
  * console.log(adapt({ status: 'success', html: '<p>a</p>', method: 'curl' }))
- * // => { success: true, html: '<p>a</p>', method: 'curl', snapshot: undefined, contentKind: undefined }
+ * // => { success: true, html: '<p>a</p>', method: 'curl', snapshot: undefined, contentKind: undefined, finalUrl: undefined, httpCode: undefined }
  *
  */
 function adapt(r) {
     if (r.status === 'success') {
 
         //contentKind與finalUrl皆須列入白名單, 否則會於此被靜默丟棄——
-        //前者使runPlan無從得知該內容是否為合成物, 後者使呼叫端與解析器無從得知內容實際來自哪裡
-        return { success: true, html: r.html, method: r.method, snapshot: r.snapshot, contentKind: r.contentKind, finalUrl: r.finalUrl }
+        //前者使runPlan無從得知該內容是否為合成物, 後者使呼叫端與解析器無從得知內容實際來自哪裡。
+        //httpCode是第三個: runPlan組parse掛點之meta時讀它, 此處不帶出則adapter收到之meta.httpCode恆為undefined,
+        //與README所述(meta含httpCode)不符
+        return { success: true, html: r.html, method: r.method, snapshot: r.snapshot, contentKind: r.contentKind, finalUrl: r.finalUrl, httpCode: r.httpCode }
     }
     return { success: false, method: r.method, reason: r.reason || 'unknown', message: r.message }
 }

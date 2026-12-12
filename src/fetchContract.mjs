@@ -1,5 +1,7 @@
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
+import cstr from 'wsemi/src/cstr.mjs'
 import errText from './errText.mjs'
 
 
@@ -26,6 +28,17 @@ import errText from './errText.mjs'
 //
 //── 錯誤邊界 ──
 //  拋錯、reject、回傳非物件、成功卻無html → 一律轉為結構化失敗結果，絕不外洩為reject
+//
+//── 讀取契約：回傳值之欄位於本模組讀一次成一般物件，下游只讀該物件 ──
+//原本: 回傳物件原樣交給下游，adapt、runPlan各處各讀一次其欄位(status、html、method、reason、message、httpCode…)，
+//      欄位為取值器(拋錯、或兩次讀取得不同值)時使fetchWeb reject；失敗之message為Symbol或無原型物件時，
+//      於字串串接處拋TypeError而使fetchWeb reject
+//為何不足: 與adapterContract同型——檢查之值不等於使用之值，且每個使用處都得自帶錯誤邊界
+//現在: 於錯誤邊界內把回傳值讀成一般物件(依status只讀該分支用得到之欄位：成功讀html、method、snapshot、
+//      contentKind、finalUrl、httpCode；skip只讀status；其餘讀reason、method、message)，再交checkFetched檢核；
+//      讀取拋錯回報為失敗(message為固定詞彙，不附取值器之錯誤文字)；失敗之message非字串且非undefined、null者，
+//      數字與Symbol轉為字串，其餘改為固定詞彙，故下游一律拿到字串或undefined
+//安裝方須配合: 以非字串message傳資料者改用reason；回傳值之欄位須能安全讀取
 
 
 /**
@@ -67,6 +80,30 @@ function checkFetched(r, reason, pre) {
 }
 
 
+//把抓取器之回傳值讀成一般物件, 依status只讀該分支用得到之欄位(各欄只讀一次)
+//成功: html、method、snapshot、contentKind、finalUrl、httpCode(httpCode供parse掛點之meta使用)
+//skip: 只有status(adapter之fetch回'skip'者, 由runPlan改寫為固定結果)
+//其餘: reason、method、message
+function _readFetched(r) {
+    let status = r.status
+    if (status === 'success') {
+        return {
+            status,
+            html: r.html,
+            method: r.method,
+            snapshot: r.snapshot,
+            contentKind: r.contentKind,
+            finalUrl: r.finalUrl,
+            httpCode: r.httpCode,
+        }
+    }
+    if (status === 'skip') {
+        return { status }
+    }
+    return { status, reason: r.reason, method: r.method, message: r.message }
+}
+
+
 /**
  * 以錯誤邊界執行抓取函數，確保其拋錯或reject不外洩
  *
@@ -89,7 +126,31 @@ async function runFetchSafely(fn, url, opt, reason, pre) {
         return { status: 'error', reason, message: pre + 'error: ' + errText(err) }
     }
 
-    return checkFetched(r, reason, pre) || r
+    //回傳值之欄位只在此讀一次(讀取契約); 非物件者留給checkFetched判為無效
+    let snap = r
+    if (isobj(r)) {
+        try {
+            snap = _readFetched(r)
+        }
+        catch {
+            return { status: 'error', reason, message: pre + 'returned unreadable result' }
+        }
+    }
+
+    let bad = checkFetched(snap, reason, pre)
+    if (bad) {
+        return bad
+    }
+
+    //失敗結果之message於下游供字串串接與遮罩, 須為字串或未給
+    if (snap.status !== 'success' && snap.status !== 'skip') {
+        let m = snap.message
+        if (m !== undefined && m !== null && !isstr(m)) {
+            snap.message = cstr(m) || pre + 'returned non-string message'
+        }
+    }
+
+    return snap
 }
 
 

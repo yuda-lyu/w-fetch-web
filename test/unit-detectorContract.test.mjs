@@ -2,6 +2,8 @@ import assert from 'assert'
 import map from 'lodash-es/map.js'
 import inspectHtml from '../src/inspectHtml.mjs'
 import { VALID_TYPES, ORIGIN_CUSTOM, isValidDetector, normalizeDetector } from '../src/detectorContract.mjs'
+import * as contract from '../src/detectorContract.mjs'
+import { throwingGetter, flipGetter, countingGetter } from './tools/hostile.mjs'
 import { DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY } from '../src/constants.mjs'
 import { htmlCnChallenge } from './tools/serverForTest.mjs'
 
@@ -254,6 +256,314 @@ describe('使用端判識器之契約', function() {
         it('四個type皆可實際註冊並命中, 回傳之type即所註冊者', function() {
             let r = map(VALID_TYPES, (tp) => inspectHtml(htmlCnChallenge, { detectors: [mk({ type: tp })] }).type)
             let rr = [...VALID_TYPES]
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
+
+    //以下為「讀取契約」之測試(欄位於本模組讀一次成快照, 讀取拋錯只略過該項)。
+    //新增之匯出一律經命名空間contract取用: 修前版無此匯出時, 各案成為斷言失敗而非整檔載入失敗。
+    //註: 欄位為取值器者, 斷言只比對契約模組回傳之一般物件, 不把使用端物件放進斷言之實際值
+    describe('讀取契約: 新增之匯出', function() {
+
+        it('detectorReadMessage、readDetector、readDetectors皆為函數匯出', function() {
+            let r = ['detectorReadMessage', 'readDetector', 'readDetectors'].map((k) => typeof contract[k])
+            let rr = ['function', 'function', 'function']
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
+
+    describe('detectorReadMessage', function() {
+
+        it('未給索引: 整個opt.detectors讀不到', function() {
+            let r = contract.detectorReadMessage()
+            let rr = 'invalid opt.detectors: must be a readable array'
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('給索引與欄位名: 指出opt.detectors[i].key, 索引0不被當成未給', function() {
+            let r = [contract.detectorReadMessage(0, 'test'), contract.detectorReadMessage(4, 'message')]
+            let rr = [
+                'invalid opt.detectors[0].test: must be a readable value',
+                'invalid opt.detectors[4].message: must be a readable value',
+            ]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('欄位名為空: 整個條目讀不到, 訊息不帶.key', function() {
+            let r = contract.detectorReadMessage(3, '')
+            let rr = 'invalid opt.detectors[3]: must be a readable value'
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
+
+    describe('readDetector', function() {
+
+        it('合法條目回ok, 快照含type、message、test、evidence、origin、id六欄', function() {
+            let t = contract.readDetector(mk())
+            let r = [t.type, Object.keys(t.detector).sort(), t.detector.type, t.detector.origin, t.detector.id]
+            let rr = ['ok', ['evidence', 'id', 'message', 'origin', 'test', 'type'], DETECT_CAPTCHA, ORIGIN_CUSTOM, 'cn']
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('message為字串時原樣保留; 為函數時改為包裝函數且轉傳ctx', function() {
+            let f = (c) => 'M:' + c.tag
+            let a = contract.readDetector(mk({ message: '固定文案' })).detector
+            let b = contract.readDetector(mk({ message: f })).detector
+            let r = [a.message, b.message === f, b.message({ tag: 'T' })]
+            let rr = ['固定文案', false, 'M:T']
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('test改為包裝函數, 轉傳ctx並回傳其結果', function() {
+            let d = contract.readDetector(mk({ test: (c) => c.lower === 'x' })).detector
+            let r = [d.test({ lower: 'x' }), d.test({ lower: 'y' })]
+            let rr = [true, false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('不合法者回invalid: 非物件、type不在值域、message非字串且非函數、test非函數', function() {
+            let r = [
+                null,
+                'x',
+                mk({ type: 'unknown' }),
+                mk({ type: undefined }),
+                mk({ message: '' }),
+                mk({ message: 5 }),
+                mk({ test: 'f' }),
+                mk({ test: undefined }),
+            ].map((v) => contract.readDetector(v))
+            let rr = Array(8).fill({ type: 'invalid' })
+            assert.strict.deepEqual(r, rr)
+        })
+
+        for (let key of ['type', 'message', 'test', 'evidence', 'id']) {
+            it(`${key}之取值器拋錯: 回unreadable並指出欄位名, 不拋錯`, function() {
+                let e = throwingGetter(mk({ evidence: 'structural' }), key)
+                let t = null
+                let thrown = false
+                try {
+                    t = contract.readDetector(e)
+                }
+                catch {
+                    thrown = true
+                }
+                assert.ok(!thrown, 'readDetector threw')
+                let r = [t.type, t.key]
+                let rr = ['unreadable', key]
+                assert.strict.deepEqual(r, rr)
+            })
+        }
+
+        it('讀取有短路: type已不合法時不再讀message(其取值器不被觸發)', function() {
+            let { obj, count } = countingGetter({ type: 'unknown', test: () => true }, 'message', 'm')
+            let r = [contract.readDetector(obj), count()]
+            let rr = [{ type: 'invalid' }, 0]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('各欄恰讀一次(type、message、test、evidence、id)', function() {
+            let e = {}
+            let vals = { type: DETECT_CAPTCHA, message: 'm', test: () => true, evidence: 'structural', id: 'i' }
+            let cs = Object.keys(vals).map((k) => countingGetter(e, k, vals[k]).count)
+            contract.readDetector(e)
+            let r = cs.map((c) => c())
+            let rr = [1, 1, 1, 1, 1]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('取值器第二次讀取會變(拋錯)者: 快照取第一次之值', function() {
+            let e = flipGetter(mk(), 'id', 'first', () => {
+                throw new Error('second read')
+            })
+            let t = contract.readDetector(e)
+            let r = [t.type, t.detector.id]
+            let rr = ['ok', 'first']
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('快照不隨使用端物件其後之改寫而變', function() {
+            let e = mk({ id: 'old', test: () => 'old-test' })
+            let s = contract.readDetector(e).detector
+            e.id = 'new'
+            e.test = () => 'new-test'
+            let r = [s.id, s.test()]
+            let rr = ['old', 'old-test']
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('函數欄之包裝以使用端原物件為this(物件字面量)', function() {
+            let e = {
+                type: DETECT_CAPTCHA,
+                kw: 'kw',
+                message() {
+                    return 'M:' + this.kw
+                },
+                test(c) {
+                    return c.lower.includes(this.kw)
+                },
+            }
+            let s = contract.readDetector(e).detector
+            let r = [s.message(), s.test({ lower: 'a kw b' }), s.test({ lower: 'zzz' })]
+            let rr = ['M:kw', true, false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('函數欄之包裝以原物件為this(類別實例, 含私有欄位)', function() {
+            class Det {
+                #kw = 'secret'
+                type = DETECT_VERIFY
+                message() {
+                    return 'M:' + this.#kw
+                }
+                test(c) {
+                    return c.lower.includes(this.#kw)
+                }
+            }
+            let s = contract.readDetector(new Det()).detector
+            let r = [s.message(), s.test({ lower: 'has secret' })]
+            let rr = ['M:secret', true]
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
+
+    describe('readDetectors', function() {
+
+        it('通過檢核者依序成為快照, 不合法者靜默略過且不列入skipped', function() {
+            let t = contract.readDetectors([mk({ id: 'a' }), null, mk({ type: 'x' }), mk({ id: 'b' })])
+            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [['a', 'b'], [], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('讀取拋錯者只略過該項並列入skipped(索引與欄位名), 其後之判識器照常保留', function() {
+            let bad1 = throwingGetter(mk({ id: 'bad1' }), 'test')
+            let bad2 = throwingGetter(mk({ id: 'bad2' }), 'type')
+            let t = contract.readDetectors([mk({ id: 'a' }), bad1, mk({ id: 'b' }), bad2, mk({ id: 'c' })])
+            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [['a', 'b', 'c'], [{ index: 1, key: 'test' }, { index: 3, key: 'type' }], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('陣列之索引取值器拋錯: 該項列入skipped(key為空), 其餘照常', function() {
+            let src = [mk({ id: 'a' }), mk({ id: 'x' }), mk({ id: 'c' })]
+            throwingGetter(src, '1')
+            let t = contract.readDetectors(src)
+            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [['a', 'c'], [{ index: 1, key: '' }], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('Proxy之has陷阱拋錯(i in list): 該項列入skipped, 其餘照常', function() {
+            let src = new Proxy([mk({ id: 'a' }), mk({ id: 'b' })], {
+                has(target, prop) {
+                    if (prop === '0') {
+                        throw new Error('has')
+                    }
+                    return Reflect.has(target, prop)
+                },
+            })
+            let t = contract.readDetectors(src)
+            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [['b'], [{ index: 0, key: '' }], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('讀取次序: length一次, 索引0至n-1各依序has再get一次, 不越界(不碰-1與n)', function() {
+            let log = []
+            let src = new Proxy([mk({ id: 'a' }), mk({ id: 'b' })], {
+                has(target, prop) {
+                    log.push('has:' + String(prop))
+                    return Reflect.has(target, prop)
+                },
+                get(target, prop, receiver) {
+                    if (typeof prop === 'string') {
+                        log.push('get:' + prop)
+                    }
+                    return Reflect.get(target, prop, receiver)
+                },
+            })
+            let t = contract.readDetectors(src)
+            let r = [log, t.detectors.map((d) => d.id)]
+            let rr = [['get:length', 'has:0', 'get:0', 'has:1', 'get:1'], ['a', 'b']]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('空陣列: 回空清單且不報讀取失敗', function() {
+            let t = contract.readDetectors([])
+            let r = [t.detectors, t.skipped, t.listUnreadable]
+            let rr = [[], [], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('length取值拋錯: listUnreadable為true, 回空清單', function() {
+            let src = new Proxy([mk()], {
+                get(target, prop, receiver) {
+                    if (prop === 'length') {
+                        throw new Error('len')
+                    }
+                    return Reflect.get(target, prop, receiver)
+                },
+            })
+            let t = contract.readDetectors(src)
+            let r = [t.detectors, t.skipped, t.listUnreadable]
+            let rr = [[], [], true]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('陣列空洞不是條目(同filter): 不讀、不列入skipped', function() {
+            let src = [mk({ id: 'a' }), , mk({ id: 'b' })]
+            let t = contract.readDetectors(src)
+            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [['a', 'b'], [], false]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('任何輸入皆不拋錯(null、undefined、數字、已撤銷之Proxy)', function() {
+            let { proxy, revoke } = Proxy.revocable([], {})
+            revoke()
+            let thrown = 0
+            for (let v of [null, undefined, 5, 'abc', proxy]) {
+                try {
+                    contract.readDetectors(v)
+                }
+                catch {
+                    thrown += 1
+                }
+            }
+            assert.ok(thrown === 0, 'readDetectors threw')
+        })
+
+    })
+
+    describe('isValidDetector與normalizeDetector: 欄位讀取拋錯', function() {
+
+        for (let key of ['type', 'message', 'test', 'evidence', 'id']) {
+            it(`${key}之取值器拋錯: isValidDetector回false、normalizeDetector回null, 皆不拋錯`, function() {
+                let e = throwingGetter(mk(), key)
+                let v = null
+                let n
+                let thrown = false
+                try {
+                    v = isValidDetector(e)
+                    n = normalizeDetector(e)
+                }
+                catch {
+                    thrown = true
+                }
+                assert.ok(!thrown, 'isValidDetector or normalizeDetector threw')
+                let r = [v, n]
+                let rr = [false, null]
+                assert.strict.deepEqual(r, rr)
+            })
+        }
+
+        it('不合法(非讀取拋錯)者normalizeDetector亦回null', function() {
+            let r = [normalizeDetector(null), normalizeDetector(mk({ type: 'x' })), normalizeDetector(mk({ test: 1 }))]
+            let rr = [null, null, null]
             assert.strict.deepEqual(r, rr)
         })
 

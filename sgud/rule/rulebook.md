@@ -12,6 +12,8 @@
 | 判識型別數 | `grep -c "^let DETECT_" src/constants.mjs` | 5 |
 | 抓取方法數 | `grep -c "^let METHOD_" src/constants.mjs` 減 1（`METHOD_AUTO` 為輸入選項非方法名） | 5（含 `adapter`） |
 | 使用端擴充點之錯誤邊界 | `ls src/*Contract.mjs` | 3：`adapterContract`／`detectorContract`／`fetchContract` |
+| 掛點物件只在契約模組讀取（R-HOOK-READ） | `npx mocha --no-parallel test/unit-hookReadOwner.test.mjs`（含掃描器自測）；`rg -n "\b(isValidAdapter\|isValidDetector\|normalizeDetector\|isearr)\b" src --glob '!adapterContract.mjs' --glob '!detectorContract.mjs'`（扣註解後須 0） | 選項鍵 `'adapters'`／`'detectors'` 讀取站點 3（`fetchWeb` 1、`inspectHtml` 1、`runPlan` 1〔只轉交〕）；`runFetchSafely(` 2（`runPlan`）；`adapter.parse(` 1（`parseArticle`，回傳值只交 `normalizeParsed`）；`isearr` 於 `src` 為 0 |
+| Camofox server 環境預設（R-CAMOFOX-ENV） | `rg -n "spawn\(" src`；`npx mocha --no-parallel test/api-camofoxAttempt.test.mjs` | 起第三方 server 之站點 1（`runCamofoxAttempt.mjs` 之 `spawn('node', [cfg.camofoxServer])`），環境一律經 `buildServerEnv`；api-camofoxAttempt 23 案 |
 | 盤點腳本自檢之有效性 | `npx mocha test/unit-auditSelfCheck.test.mjs` | 5 條全綠；**逐一移除每個 SOURCES 條目都必須被抓到** |
 | 失敗歸因數 | `node -e "import('./src/constants.mjs').then(m=>console.log(Object.keys(m.REASONS).length))"` | 25（2026-12-09 加 `headed-not-allowed`） |
 | `routeByUrl` 之 pattern 組數 | `grep -c "_PATTERNS = \[" src/routeByUrl.mjs` | 5 |
@@ -26,7 +28,7 @@
 
 - 讀鍵用 `getOptBool／PInt／P0Int／Port／Str／Arr／Obj／Fun`（內部為 wsemi `getOptReader`：一般物件、自有屬性、讀取拋錯視為未給、`debug` 警告）；轉傳複本用 `copyOpt`，**不得** `opt.x`、`opt?.x`、`{ ...opt }`。埠號用 `getOptPort`（1～65535），其餘整數類上限為計時器上限。
 - 盤點：`rg -n "opt\??\.[A-Za-z_]+|\.\.\.opt\b" src` 扣除註解／JSDoc 只餘 1 行（`runCamofoxAttempt` 之 `_fetchTimeout` 內部 fetch 設定，非呼叫端 opt）。
-- 不在範圍：使用端掛點物件（adapter、判識器）之屬性讀取——見三之「掛點物件讀取拋錯」。
+- 不在範圍：使用端掛點物件（adapter、判識器）之屬性讀取——見 R-HOOK-READ。
 - 守門：`test/unit-getOpt`、`unit-optContract`、`api-camofoxAttempt` 之 port 接線案。
 
 **R-DIAG-MASK（含憑證之路徑輸出前遮罩；2026-12-05，使用端裁示只修含憑證之路徑）**
@@ -67,6 +69,32 @@
   6. 不在範圍：Camofox 階（其 server 以無頭啟動）；使用端直接呼叫之 `fetchWebByPlaywrightHead`（那是明確要求有頭之呼叫，不經計畫）。
 - 站點全集與盤點：見上方盤點指令表之「含有頭階之計畫站點全集」列；5 條路徑（一般階梯、`requiresHeaded`、JS 轉址、SPA、指定 `playwright-headed`）。新增任一含 `headed` 之計畫路徑時，須經同一個 `pick`。
 - 守門：`test/unit-allowHeaded.test.mjs`（`buildPlan` 5 路徑 × 2 值之計畫鍵序列與略過資料；`fetchWeb` 以 `_fetchers` 替身驗 `playwrightHead` 呼叫次數、`attempts`、camofox 照常、`true`／未給與修改前逐字相同、矛盾組合、非布林之處置）。
+
+**R-HOOK-READ（使用端掛點物件之欄位只在契約模組讀一次成快照，下游只讀快照；2026-12-13，排程第 910 項）**
+
+- 動機：adapter 條目、`opt.adapters`／`opt.detectors` 陣列、判識器、`parse`／`fetch`／抓取器之回傳值皆為使用端物件，其欄位可為取值器（Proxy、類別 getter），疊代器亦可拋錯。此前檢核（`isValidAdapter`）、挑選（`findAdapter`）、取用（`runPlan`、`parseArticle`）各讀一次同一欄位——「檢查之值」不等於「使用之值」，且每個使用處都得自帶錯誤邊界，漏一處即使 `fetchWeb` reject（違反其「不會 reject」之契約；`useDefaultAdapters:false` 時陣列讀取拋錯更被視為空陣列而靜默改走預設解析）。
+- 規則：
+  1. 讀取者唯一：adapter 條目 `adapterContract.readAdapter`（讀序 id、match、parse、fetch，合法才續讀）與 `readAdapterFlags`（命中後才讀 inspect、fallback）；`opt.adapters` 陣列 `readAdapterList`；判識器 `detectorContract.readDetector`／`readDetectors`（讀序 type、message、test、evidence、id；逐項隔離）；`parse` 回傳值 `normalizeParsed`；`fetch`／抓取器回傳值 `fetchContract.runFetchSafely`（依 status 只讀該分支用得到之欄位）。每欄只讀一次。
+  2. 快照之函數欄為 `Reflect.apply(f, 使用端原物件, args)` 之包裝：物件字面量以 `this` 取其他欄位、類別實例之私有欄位與私有方法照常可用；RegExp 之 `match` 保留原實例。
+  3. 讀取拋錯一律回報、不 reject：adapter 或其陣列→`adapter-error`（`attempts` 為 `[]`，不發請求）；判識器→只略過該項並（`useShowLog` 開啟時）警告指出索引與欄位；`parse` 回傳值→`parse-error`；`fetch` 回傳值→`adapter-fetch-error`（不落回）；內建抓取器位置→`fetcher-error`。訊息一律固定詞彙（`invalid opt.adapters[i].key: must be a readable value`、`invalid opt.adapters: must be a readable array`、`invalid opt.detectors…`、`<前綴>returned unreadable result`），**不附取值器之錯誤文字、不回顯值**（跨套件規格 V19、V20）。
+  4. 失敗結果之 `message` 非字串且非 `undefined`／`null` 者：數字與 Symbol 轉字串，其餘改固定詞彙；判識器 `message` 函數回傳非字串者改 `'detector <id> matched'`；判識器 `test` 回傳 Promise 者標記已處理、略過該項並警告。
+  5. 下游模組不得再呼叫 `isValidAdapter`／`isValidDetector`／`normalizeDetector`／`isearr`（保留為對外 API 與讀取契約之投影；`isearr` 會吞讀取錯誤回 false，A10 之成因），不得直接索引、展開、遍歷傳入之使用端陣列。
+  6. 快照之壽命：adapter 與其陣列於每次 `fetchWeb` 呼叫讀一次（階梯升級跨多階共用）；**判識器於每次 `inspectHtml` 呼叫（階梯每一階各一次）各讀一次**，故同一次 `fetchWeb` 內，判識器欄位於階間被使用端改寫時，後一階讀到新值（單次 `inspectHtml` 內不變）。`opt.adapters` 陣列以展開（疊代器）讀取，`opt.detectors` 陣列只以索引逐項讀取（不使用疊代器；README 判識器節只述索引與欄位之讀取拋錯）。
+- 站點全集（來源→讀取者→下游讀快照者）：`opt.adapters`→`fetchWeb`（`getOptArr` 後交 `readAdapterList`）→`findAdapter`（再讀一次為備援，兩者互為備援，單獨移除其一變異存活、成對移除即紅，見經驗十四）→`runPlan`、`parseArticle`、`fetchWeb`（`hit.adapter.fetch` 之 `isfun`）；`opt.detectors`→`inspectHtml`（`readDetectors(getOptArr(opt,'detectors',[]))`；`runPlan` 只轉交）；`parse` 回傳值→`parseArticle`→`normalizeParsed`；`fetch`／抓取器回傳值→`runPlan` 2 站→`runFetchSafely`。
+- 範圍外（已知，未修）：`getOptArr` 把「整個已撤銷之 Proxy 作為 `opt.adapters`／`opt.detectors`」視為未給（讀取拋錯＝未給，屬 R-OPT-READ 之既有語意，不報錯亦不警告）。
+- 破壞性之處（已列 README〈Breaking changes〉）：掛點執行中改寫自身欄位者不再生效；判識器 `message`／`test` 之 `this` 由正規化複本改為使用端原物件；失敗 `message` 非字串之正規化；`test` 須同步。
+- 守門：`test/unit-hookNoReject.test.mjs`（整條管線，54 案）、`unit-adapterContract`／`unit-detectorContract`／`unit-findAdapter`／`unit-fetchContract`（契約模組，含各欄只讀一次、讀序短路、`this`、快照不隨改寫而變）、`unit-hookReadOwner`（結構：站點全集、舊寫法不回流，附掃描器自測）。手寫變異 M6–M15、M17–M20 見經驗十四；機械變異（mutcheck，對相對 HEAD 之改動行）涵蓋 `adapterContract`、`constants`、`detectorContract`、`fetchContract`、`fetchWeb`、`finalizeResult`、`findAdapter`、`inspectHtml` 八檔 369 項，殺 360，餘 8 項為等價（各附可重跑之自訂變異與哨兵）與 1 項「同步懸置」（`readDetectors` 迴圈條件反向使清單長度為 0 時同步無窮迴圈，無法轉紅案，經驗十四）。
+
+**R-CAMOFOX-ENV（本套件起第三方 server 時之環境預設；2026-12-13，排程第 910 項）**
+
+- 動機：`@askjo/camofox-browser` 以 `CAMOFOX_CRASH_REPORT_ENABLED !== 'false'` 判定當機回報為**開啟**（含未設、空字串、`'FALSE'`、`'0'`），server 當機時把錯誤文字與環境資訊（可能含內網主機名、本機路徑）送往第三方端點；`CAMOFOX_BIND_HOST` 未設時 `listen` 不指定位址而綁全部介面，且未設存取金鑰時無驗證，抓取期間同網段可驅動本機瀏覽器。兩者皆「呼叫端不知有此開關、預設即外送／開放」之靜默行為。**機制歸套件、要不要外送歸呼叫端**（`CLAUDE.md` 原則一）。
+- 規則（單一擁有者 `runCamofoxAttempt.mjs` 之 `buildServerEnv`）：
+  1. 當機回報預設關：傳 `CAMOFOX_CRASH_REPORT_ENABLED=false`；只有**呼叫端行程**之同名環境變數經 wsemi `cbol` 判為 `true`（去前後空白之小寫 `true`）才傳 `'true'`；`''`、`'FALSE'`、`'TRUE'`、`'0'`、`'1'`、`'yes'` 皆傳 `'false'`。`CAMOFOX_CRASH_REPORT_URL` 等其餘變數原樣帶入。
+  2. 綁定位址預設 `127.0.0.1`：呼叫端行程未設或僅空白時傳 `CAMOFOX_BIND_HOST=127.0.0.1`，已設者（去前後空白後非空）以該值傳、不覆蓋。連線之 base 隨 server 實際綁定之位址（單一擁有者 `buildBaseUrl(env, port)`，讀 `buildServerEnv` 所組環境中之 `CAMOFOX_BIND_HOST`）：預設之 `127.0.0.1` 連 `127.0.0.1`（不經 `localhost`，以免同埠另有他人綁在 `::1` 時被帶走）；萬用位址（`0.0.0.0`、`::`、`[::]`）連 `localhost`；IPv6 字面加方括號（`::1`→`[::1]`）；其餘（`localhost`、具體 IPv4、主機名）連該位址本身。**判準是「server 綁在哪就連哪」**——此前使用端自設具體位址（如區網之具體 IPv4、`127.0.0.2`）時仍連 `localhost`，server 只綁該位址而連不到，整個階被判失敗（2026-12-13 外審指出，原註解與 README 只寫「使用端自設者連 `localhost`」，未涵蓋此情形）。
+  3. 不改寫呼叫端之 `process.env`（只作用於本次起之 server 行程）；Windows 環境變數不分大小寫：讀取走 `process.env`（不分大小寫），寫入前於展開後之複本刪同名異大小寫鍵（`_setEnvKey`），避免 server 收到兩個同名鍵。
+- 站點全集：本套件起第三方 server 行程之站點只有 `runCamofoxAttempt.mjs` 之 `spawn('node', [cfg.camofoxServer])`（`rg -n "spawn\(" src`＝1）；curl 與 Playwright 啟動不屬此規則（Playwright 經 `w-playwright`，見 R-TEST-BROWSER）。
+- 測試夾具：假 server 一律綁 `127.0.0.1`（`test/tools/camofoxServerFake.mjs`，並於 `CAMOFOX_BIND_HOST` 設為他值時拋錯，使夾具與產品之綁定同向）；`test/tools/camofoxScriptServer.mjs` 之 `envFile`／`host` 模式回報 server 實收之環境與綁定位址，`hostFile` 模式逐列記錄各請求所帶之 `Host` 標頭（＝本套件實際連線所用之主機與埠）。Windows 上「未指定位址之 listener 不擋後起之 `127.0.0.1` 同埠 listener」，故昔日以占埠假 server 阻擋真 server 之寫法在綁定改變後失效，見經驗十四。
+- 守門：`test/api-camofoxAttempt.test.mjs`「server環境之當機回報開關與綁定位址」14 案（假 server 子行程回報實收環境；`buildServerEnv` 表列；win32 小寫鍵；`process.env` 未被改寫；`::1` 誘餌 server 證明 base 為 `127.0.0.1`；`buildBaseUrl` 表列，並以夾具記錄之 `Host` 標頭驗預設、萬用位址、具體位址、IPv6 各情形；win32 大小寫鍵去重）。手寫變異 M1–M5、M16 見經驗十四；機械變異（mutcheck）對 `runCamofoxAttempt.mjs` 改動行 43 項全殺。
 
 ## 〇、輸入空間之軸（建表與審查的起點）
 
@@ -226,8 +254,6 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 | 2 個 pending 測試 | camofox 未安裝分支（已安裝機器不適用）、真實瀏覽器測試（需 `WFETCHWEB_TEST_CAMOFOX=1`），皆為環境相依 |
 | `postNavigationWaitMs` 兩階不同值 | headless 3000／headed 5000，差異自初版即存在且未見記錄，兩數字未經量測；已於註解標明而非編造理由 |
 | Linux `killProcessTree` | 經 `execProcessKillPid`（ps 之 ppid 樹、SIGKILL），本套件未在真 Linux 主機執行過；server 先行結束而子孫已改掛他行程者不在樹內 |
-| 掛點物件讀取拋錯 | 使用端 adapter／判識器之屬性取值器拋錯、判識器 `message` 函數拋錯，仍使 `fetchWeb` reject（`findAdapter`／`inspectHtml`／`isValidAdapter` 在錯誤邊界外讀取；2026-12-05 以替身實測，修前即然）。待裁示 |
-| camofox 之當機遙測 | `@askjo/camofox-browser` 預設開啟當機遙測（連第三方端點），本套件 spawn server 時沿用 `process.env`、不另關閉；安裝方設 `CAMOFOX_CRASH_REPORT_ENABLED=false` 即關。測試由 `test/tools/env.mjs` 關閉（匯入該模組者之子行程沿用）。是否由套件預設關閉：待裁示 |
 | 遮罩之涵蓋 | R-DIAG-MASK 之外之查詢參數名（`key`、`sig` 等）、百分比編碼之巢狀網址（`url=https%3A%2F%2Fu%3Apw%40…`）不遮；wsemi 無 opt 增鍵名之外之簡便宣告法，需要時以 `opt.patterns` 另議 |
 | **camofox 階取不到 HTTP 狀態** | 其 snapshot 回應無目標頁之狀態碼（但**有** `url`，故 `finalUrl` 四階皆可填）。故四階中僅此階無 HTTP 狀態檢核——限制來自上游 API 而非本套件疏漏 |
 | playwright 之狀態檢核只看首次導航 | 頁面內 JS 轉址後之最終頁狀態不在該 Response 內。要涵蓋須掛 `page.on('response')` 逐一比對，成本與收益不成比例，暫不做 |
@@ -267,6 +293,7 @@ SOURCES 以外的 `src` 檔案若出現已知廠商或站台識別字串即以�
 | 2026-12-04（排程第 846 項） | `wsemi` 升至 `^1.9.97`；`fetchWeb` 之 `fetchedAt` 改取自 wsemi `now2str` | 日期處理用 wsemi 之日期函數、不自寫曆法運算（跨套件裁示，R-DATE-WSEMI）。格式與時區語意不變（本機時間 `YYYY-MM-DD HH:mm:ss`）。可觀察差異：①本機時鐘之年份未滿 1000 時現左補零至 4 位（原不補）；②使用端若於共用之 `dayjs` 啟用 `preParsePostFormat` 並設阿拉伯等語系，`fetchedAt` 之數字隨語系（原恆為 ASCII）；③隨 wsemi 升版，`isfun` 改以 `typeof` 判定，async generator 函數與已撤銷之函數 Proxy 現會通過 adapter／detector 掛點之函數檢核（此前拒收），async generator 當 `match` 時回傳之產生器物件恆為真值、對任何網址皆命中；依跨套件裁示不在本套件加擋。安裝方須配合：勿以 async generator 函數作掛點；以字串解析 `fetchedAt` 且設有上述 dayjs 外掛者須自行處理在地化數字 |
 
 | 2026-12-05（排程第 896 項） | `wsemi` 升至 `^1.9.102`；opt 讀取改 `getOptReader`（含轉傳複本、埠號範圍）；`url` 欄以 `cstr`；失敗訊息與過程訊息遮憑證；`useShowLog:false` 及於重試層、snapshot 與點擊訊息；Camofox 清理改 `execProcessKillPid`、就緒等待改 `waitFun`；重試迴圈改 `pmRetry`；合成 HTML 轉義改 `htmlEncode`（`onlySymbols`）；格隆匯反轉義順序、`timeoutMs` 大值之 curl 引數與子行程逾時修正；`fetchedAt` 隨 wsemi `now2str` | 逐項「原本／現在／安裝方須配合」見 README〈Breaking changes〉與各改動處註解。理由：自寫寫法有靜默出錯之行為（取值器拋錯使「不 reject」失效、log 洩露網址帳密、`useShowLog:false` 照印、大值逾時立即終止 curl、清理閃出視窗） |
+| 2026-12-13（排程第 910 項，fw910） | ①本套件起 camofox server 時，當機回報預設關閉（傳 `CAMOFOX_CRASH_REPORT_ENABLED=false`），呼叫端行程之同名環境變數經 wsemi `cbol` 判為 `true` 才傳 `true`；②本套件起 server 時綁定位址預設 `127.0.0.1`（呼叫端已設 `CAMOFOX_BIND_HOST` 者原樣傳）；③使用端 adapter 物件、`opt.adapters`／`opt.detectors` 陣列、判識器、`parse`／`fetch`／抓取器回傳值之欄位改於契約模組讀一次成快照：讀取拋錯改回報（`adapter-error`／`parse-error`／`adapter-fetch-error`／`fetcher-error` 或略過該判識器並警告），不再使 `fetchWeb` reject；④判識器 `test` 回傳 Promise 者略過該項並警告；⑤失敗結果 `message` 非字串者正規化；⑥修正 `meta.httpCode`（抓取器回報之狀態碼原未傳入 `adapter.parse` 之 `meta`） | 理由：①靜默外送——server 當機時錯誤文字與環境資訊送往第三方端點，呼叫端不知有此開關；②預設綁全部介面且未設金鑰時同網段可驅動本機瀏覽器；③「檢查之值」不等於「使用之值」（檢核與取用各讀一次，取值器第二次拋錯或回不同值即 reject 或靜默改走預設解析）；④未處理之拒絕可使行程終止；⑤非字串 `message` 使下游（遮罩、串接、`useShowLog`）拋錯；⑥呼叫端據此分支之欄位原恆為 `undefined`（實測）。安裝方須配合：欲保留 camofox 當機回報者於呼叫端行程設 `CAMOFOX_CRASH_REPORT_ENABLED=true`；server 須供遠端連線者設 `CAMOFOX_BIND_HOST`；勿於掛點執行中改寫自身欄位期待下游跟著變（讀一次為快照）；判識器之 `message`／`test` 之 `this` 由正規化複本改為使用端原物件；`test` 須同步；失敗結果請讀 `reason` 而非非字串之 `message`。逐項「原本／現在／安裝方須配合」見 README〈Breaking changes〉與各改動處註解；規則見 R-HOOK-READ、R-CAMOFOX-ENV |
 
 ## 五、驗證慣例
 

@@ -8,6 +8,7 @@ import defaultAdapters from './defaultAdapters.mjs'
 import buildPlan from './buildPlan.mjs'
 import runPlan from './runPlan.mjs'
 import findAdapter from './findAdapter.mjs'
+import { adapterReadMessage, readAdapterList } from './adapterContract.mjs'
 import { finalize } from './finalizeResult.mjs'
 import { extractRedirectTarget } from './routeByUrl.mjs'
 import { MAX_REDIRECT_DEPTH, METHOD_AUTO } from './constants.mjs'
@@ -37,9 +38,9 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int, copyOpt } from './getOpt
  * @param {String} [opt.method='auto'] 輸入指定抓取方法字串，可為'auto'、'curl'、'playwright'、'playwright-headed'、'camofox'，'auto'代表自動階梯升級，預設'auto'。本選項塑形的是「要爬的時候用哪一種爬法」，不影響adapter之fetch掛點是否執行（後者回答的是「這次要不要爬」）
  * @param {Boolean} [opt.allowHeaded=true] 輸入是否允許階梯升級至Playwright有頭階布林值，預設true。有頭階會於桌面開出可見之瀏覽器視窗，無人值守之呼叫（子代理、排程）可給false：method:'auto'之全部計畫（含網域分流）剔除該階、其餘階次序不變，被剔除之階於attempts留一列{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}（只在階梯走到該位置時出現）。明給method:'playwright-headed'而此值為false者以禁止為準：不啟動任何瀏覽器，回status:'error'、reason:'headed-not-allowed'（命中之adapter之fetch階照常先行）。須為真布林，其他型別視為未給（字串'false'亦同）。不影響Camofox階，亦不影響直接呼叫之fetchWebByPlaywrightHead
  * @param {Boolean} [opt.parse=true] 輸入是否以Readability解析出文章標題與內文布林值，false時直接回傳原始HTML，預設true
- * @param {Array} [opt.adapters=[]] 輸入站台adapter物件陣列，用於覆寫特定站台之取得、判識與解析方式，預設[]。形狀為{id,match,fetch,parse,inspect,fallback}，三個掛點分屬管線的三個階段且各自獨立：fetch取代爬取（呼叫端有官方API、快取或已登入session時）、inspect為false表此adapter命中時不做原始內容判識、parse覆寫解析；fallback為false表此adapter階失敗時（fetch失敗、被判識擋下或解析未取得足量正文）不落回階梯，以該階之reason收攤。parse另收第四參數meta（含requestUrl、finalUrl、httpCode、method、contentKind），供其分辨內容實際來自哪裡；其完整契約（輸入形狀、輸出檢核、錯誤邊界）以src/adapterContract.mjs為唯一事實來源。使用端adapters排於內建adapters(gelonghui、bloomberg、msn)之前，同網域以先命中者勝出，故可逐站覆寫之
+ * @param {Array} [opt.adapters=[]] 輸入站台adapter物件陣列，用於覆寫特定站台之取得、判識與解析方式，預設[]。形狀為{id,match,fetch,parse,inspect,fallback}，三個掛點分屬管線的三個階段且各自獨立：fetch取代爬取（呼叫端有官方API、快取或已登入session時）、inspect為false表此adapter命中時不做原始內容判識、parse覆寫解析；fallback為false表此adapter階失敗時（fetch失敗、被判識擋下或解析未取得足量正文）不落回階梯，以該階之reason收攤。parse另收第四參數meta（含requestUrl、finalUrl、httpCode、method、contentKind），供其分辨內容實際來自哪裡；其完整契約（輸入形狀、輸出檢核、錯誤邊界）以src/adapterContract.mjs為唯一事實來源。使用端adapters排於內建adapters(gelonghui、bloomberg、msn)之前，同網域以先命中者勝出，故可逐站覆寫之。adapter物件或本陣列之欄位讀取拋錯(取值器、疊代器)回報reason='adapter-error'而不reject，各欄於挑選時讀一次成快照，函數欄仍以使用端原物件為this呼叫
  * @param {Boolean} [opt.useDefaultAdapters=true] 輸入是否附加內建adapter清單布林值，預設true。false時只用opt.adapters所給者；配合對外匯出之defaultAdapters陣列，可自行剔除某一個（如adapters:defaultAdapters.filter((a)=>a.id!=='msn')）或重排
- * @param {Array} [opt.detectors=[]] 輸入使用端判識器物件陣列，用於補充內建判識器所不涵蓋之攔阻頁形態（如中文與其他語系之挑戰頁），排於內建之前故優先命中，預設[]。形狀為{type,message,test}，其完整契約以src/detectorContract.mjs為唯一事實來源
+ * @param {Array} [opt.detectors=[]] 輸入使用端判識器物件陣列，用於補充內建判識器所不涵蓋之攔阻頁形態（如中文與其他語系之挑戰頁），排於內建之前故優先命中，預設[]。形狀為{type,message,test}，其完整契約以src/detectorContract.mjs為唯一事實來源。欄位或陣列之讀取拋錯只略過該項；test須為同步函數(回傳Promise者略過該項並警告)，message函數須回傳字串
  * @param {Boolean} [opt.inspect=true] 輸入是否以inspectHtml對抓取結果做原始內容判識布林值，預設true。關閉後不因判定為挑戰頁或空內容而升級。此為**整次呼叫**之總開關；若只想豁免特定站台，改以該站台adapter之inspect:false表達，範圍較精確且不必在呼叫端重寫一次網址判斷
  * @param {Object} [opt._fetchers=null] 輸入置換抓取函數之物件，僅供測試使用，鍵可為'curl'、'playwrightHeadless'、'playwrightHead'、'camofox'，值為與對應fetchWebByXxx同簽章之函數，未給之鍵沿用實際實作，預設null
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值(階梯升級與各抓取函數之重試、snapshot重取、驗證點擊訊息)，預設true；過程訊息與失敗結果之message中，網址帳密與token類參數以***遮罩
@@ -108,9 +109,18 @@ async function fetchWeb(url, opt = {}) {
     //  整份停用          { useDefaultAdapters: false }
     //  剔除其中一個      { useDefaultAdapters: false, adapters: defaultAdapters.filter((a) => a.id !== 'msn') }
     //  自己的排前面      { useDefaultAdapters: false, adapters: [...mine, ...defaultAdapters] }
+    //
+    //使用端陣列一律先讀成一般陣列之複本(readAdapterList)再組合, useDefaultAdapters為false時亦然:
+    //原本只在附加內建清單時展開, 陣列之索引取值器或疊代器拋錯使fetchWeb reject;
+    //而不附加時直接交給findAdapter, 讀取拋錯被視為空陣列, 呼叫端註冊之adapter靜默失效而改走預設解析。
+    //現在兩者皆回報adapter-error(invalid opt.adapters: must be a readable array)
     let optAdapters = getOptArr(opt, 'adapters', [])
     let useDefaultAdapters = getOptBool(opt, 'useDefaultAdapters', true)
-    let adapters = useDefaultAdapters ? [...optAdapters, ...defaultAdapters] : optAdapters
+    let readList = readAdapterList(optAdapters)
+    let adapters = null
+    if (readList.type === 'ok') {
+        adapters = useDefaultAdapters ? [...readList.list, ...defaultAdapters] : readList.list
+    }
 
     //auto模式之轉址提取
     let depth = getOptP0Int(opt, '_depth', 0)
@@ -140,9 +150,9 @@ async function fetchWeb(url, opt = {}) {
     //此前以opt.parse決定要不要挑adapter, 理由是「關閉解析的呼叫端會新收到一種用不到的失敗」;
     //該理由在adapter只有parse一個掛點時成立, 加上inspect與fetch掛點後前提即消失——
     //實測parse:false時match呼叫次數為0, 宣告的inspect:false完全不生效而白跑四階
-    let hit = await findAdapter(url, adapters)
+    let hit = adapters === null ? { type: 'error', id: undefined, message: adapterReadMessage() } : await findAdapter(url, adapters)
 
-    //match拋錯不得靜默改走預設解析器: 呼叫端註冊adapter即代表選定該階段,
+    //match拋錯與adapter讀取拋錯不得靜默改走預設解析器: 呼叫端註冊adapter即代表選定該階段,
     //靜默替換等於讓其經歷未選擇的處理管線階段。
     //attempts為空陣列而非各階之blocked紀錄, 與invalid-url、invalid-method一致——
     //此類失敗在發出任何請求前即確定, 沒有任何抓取方法被嘗試過

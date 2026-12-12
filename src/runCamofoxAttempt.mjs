@@ -2,6 +2,8 @@ import { spawn } from 'child_process'
 import { dirname } from 'path'
 import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import cbol from 'wsemi/src/cbol.mjs'
+import cstr from 'wsemi/src/cstr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import waitFun from 'wsemi/src/waitFun.mjs'
 import genID from 'wsemi/src/genID.mjs'
@@ -24,6 +26,92 @@ let READY_ATTEMPT_MAX = 4294967295
 
 //終止行程樹之子指令(taskkill或ps)逾時毫秒
 let KILL_TIMEOUT_MS = 5000
+
+//本套件起camofox server時, 使用端未指定綁定位址所採用之位址
+let DEFAULT_BIND_HOST = '127.0.0.1'
+
+//萬用位址: server綁此類位址時本機任何位址皆連得到, 連線主機改用localhost
+let WILDCARD_HOSTS = ['0.0.0.0', '::', '[::]']
+
+//camofox server判讀之環境變數名稱
+let ENV_CRASH_REPORT = 'CAMOFOX_CRASH_REPORT_ENABLED'
+let ENV_BIND_HOST = 'CAMOFOX_BIND_HOST'
+
+
+//設定環境變數複本之一個鍵; Windows之環境變數名稱不分大小寫, 複本卻是分大小寫之一般物件,
+//須先移除複本內同名而大小寫不同之鍵, 否則子行程可能取到舊值
+function _setEnvKey(env, name, value) {
+    if (IS_WIN) {
+        for (let k of Object.keys(env)) {
+            if (k.toUpperCase() === name) {
+                delete env[k]
+            }
+        }
+    }
+    env[name] = value
+}
+
+
+/**
+ * 組出Camofox server之環境變數物件
+ *
+ * 原本: 直接傳 { ...process.env, CAMOFOX_PORT }, 不碰camofox之當機回報開關與綁定位址。
+ *      camofox以「環境變數不是字串'false'」判定回報為開啟(含未設、空字串、'FALSE'、'0'),
+ *      故抓取失敗時之環境資訊與錯誤文字(可能含內網主機名、本機路徑)預設即送往camofox之第三方端點;
+ *      綁定位址未設時綁全部介面, 且未設存取金鑰時無驗證, 抓取期間同網段可驅動本機瀏覽器、讀取分頁內容
+ * 不足: 使用端不知有此開關, 預設把資料送給第三方, 並向網段開放一個未驗證之瀏覽器控制埠
+ * 現在: 當機回報預設關閉, 只有呼叫端行程之環境變數CAMOFOX_CRASH_REPORT_ENABLED經wsemi cbol判為true時才開啟
+ *      (其餘值, 含空字串、'1'、'yes'、'FALSE', 一律傳'false'); 綁定位址未設或為空白時傳127.0.0.1, 已設則去前後空白後傳(連線主機隨之, 見buildBaseUrl)
+ *      不改寫呼叫端之process.env, 僅作用於本次起之server行程
+ * 安裝方須配合: 要保留當機回報(含自架中繼CAMOFOX_CRASH_REPORT_URL者)須設CAMOFOX_CRASH_REPORT_ENABLED=true;
+ *      要自遠端連入該server須設CAMOFOX_BIND_HOST
+ *
+ * @param {Integer|String} port 輸入server監聽埠號
+ * @returns {Object} 回傳環境變數物件, 供child_process.spawn之env使用
+ */
+function buildServerEnv(port) {
+
+    //須直接讀process.env: Windows下其屬性查找不分大小寫, 展開後之複本不是
+    let crash = cbol(process.env[ENV_CRASH_REPORT]) ? 'true' : 'false'
+    let bind = cstr(process.env[ENV_BIND_HOST]).trim()
+
+    let env = { ...process.env }
+    _setEnvKey(env, 'CAMOFOX_PORT', String(port))
+    _setEnvKey(env, ENV_CRASH_REPORT, crash)
+    _setEnvKey(env, ENV_BIND_HOST, bind === '' ? DEFAULT_BIND_HOST : bind)
+
+    return env
+}
+
+
+/**
+ * 由傳給server之環境組出本套件連server所用之基底網址
+ *
+ * 原本: 綁定位址為本套件代設之127.0.0.1時連127.0.0.1，其餘一律連localhost——
+ *      使用端自設具體位址(如192.168.1.5、127.0.0.2、::1)而server只綁該位址時，localhost解析所得之位址連不到，
+ *      整個階被判為server未就緒(camofox-error)
+ * 不足: 連線主機與server實際綁定之位址由兩處各自決定，兩者不一致即連不到
+ * 現在: 連線主機取自傳給server之CAMOFOX_BIND_HOST(與綁定同一個擁有者，server綁在哪就連哪)：
+ *      預設之127.0.0.1連127.0.0.1(不經localhost，以免同埠另有他人綁在::1時被帶走)；
+ *      萬用位址(0.0.0.0、::、[::])連localhost；IPv6位址字面加方括號(::1連[::1])；
+ *      其餘(localhost、具體IPv4位址、主機名)連該位址本身
+ * 安裝方須配合: 自設CAMOFOX_BIND_HOST者，該位址須為本機連得到之位址
+ *
+ * @param {Object} env 輸入buildServerEnv回傳之環境變數物件
+ * @param {Integer|String} port 輸入server監聽埠號
+ * @returns {String} 回傳基底網址字串，形如http://127.0.0.1:19377
+ */
+function buildBaseUrl(env, port) {
+    let bind = cstr(env[ENV_BIND_HOST]).trim()
+    let host = bind
+    if (bind === '' || WILDCARD_HOSTS.includes(bind)) {
+        host = 'localhost'
+    }
+    else if (bind.includes(':') && !bind.startsWith('[')) {
+        host = '[' + bind + ']'
+    }
+    return 'http://' + host + ':' + port
+}
 
 
 //殺整棵進程樹, 經wsemi之execProcessKillPid
@@ -157,6 +245,9 @@ async function _runSession(base, url, cfg) {
  * 資源必須在本函數回傳前釋放，呼叫端才可以安全地進入重試退避——
  * 若把清理留給呼叫端的finally，退避的3至15秒期間server與其佔用的埠會繼續存活
  *
+ * server之環境變數由buildServerEnv組出：當機回報預設關閉(僅呼叫端行程之CAMOFOX_CRASH_REPORT_ENABLED為true時開啟)，
+ * 綁定位址預設127.0.0.1，其餘照呼叫端行程原樣傳入；連線主機隨綁定位址(見buildBaseUrl)；細節與安裝方須配合見buildServerEnv
+ *
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} cfg 輸入設定物件
  * @param {String} cfg.camofoxServer 輸入Camofox server之server.js絕對路徑字串
@@ -170,7 +261,8 @@ async function _runSession(base, url, cfg) {
  */
 async function runCamofoxAttempt(url, cfg) {
 
-    let base = 'http://localhost:' + cfg.port
+    let env = buildServerEnv(cfg.port)
+    let base = buildBaseUrl(env, cfg.port)
     let serverProc = null
 
     try {
@@ -180,7 +272,7 @@ async function runCamofoxAttempt(url, cfg) {
         serverProc = spawn('node', [cfg.camofoxServer], {
             cwd: dirname(cfg.camofoxServer),
             stdio: ['ignore', 'pipe', 'pipe'],
-            env: { ...process.env, CAMOFOX_PORT: String(cfg.port) },
+            env,
             windowsHide: true,
             detached: !IS_WIN,
         })
@@ -217,5 +309,5 @@ async function runCamofoxAttempt(url, cfg) {
 }
 
 
-export { killProcessTree }
+export { killProcessTree, buildServerEnv, buildBaseUrl }
 export default runCamofoxAttempt

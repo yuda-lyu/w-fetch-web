@@ -11,6 +11,8 @@ import resolveCamofoxServer from '../../src/resolveCamofoxServer.mjs'
 
 
 //關閉camofox server之當機遙測(@askjo/camofox-browser預設開啟, 當機時連外部端點)
+//原本: 本套件起server時沿用process.env, 故測試須自行關閉; 現在: 本套件起server時預設即關(buildServerEnv, 只有呼叫端行程之同名變數判為true才開),
+//此處之設定因而不再是本套件起server之唯一防線, 仍保留以涵蓋不經本套件而自行起server之測試行程(其預設仍為開)
 //匯入本模組之測試檔所起的子行程皆沿用process.env; 凡會spawn真實camofox server之測試檔須匯入本模組
 process.env.CAMOFOX_CRASH_REPORT_ENABLED = 'false'
 

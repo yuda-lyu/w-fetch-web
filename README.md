@@ -58,6 +58,11 @@ Concurrency:
 - `fetchWebByCamofox` binds a **fixed port** (default `19377`) and **must not run concurrently on the same port**. A second concurrent call fails to bind, then mistakes the first call's server for its own; whichever finishes first kills that server, and the other one fails with `camofox-error`. To run several at once, give each call a distinct `port`.
 - This also applies to `fetchWeb` in `auto` mode, since its last escalation step is `fetchWebByCamofox`. Methods ①②③ have no such limit.
 
+Camofox server environment (`fetchWebByCamofox`起server時之環境變數):
+- **當機回報預設關閉**：`@askjo/camofox-browser`預設開啟當機回報(server當機時把錯誤報告送往其設定之回報端)，本套件起server時一律傳入`CAMOFOX_CRASH_REPORT_ENABLED=false`。只有**呼叫端行程**之環境變數`CAMOFOX_CRASH_REPORT_ENABLED`經`wsemi`之`cbol`判為`true`(去除前後空白後之小寫`true`；`TRUE`、`1`、`yes`皆不算)時才開啟，此時`CAMOFOX_CRASH_REPORT_URL`等相關變數照呼叫端行程所設原樣傳入server。本套件不改寫呼叫端自己之`process.env`。
+- **綁定位址預設`127.0.0.1`**：原本不指定而綁全部介面。現在傳入`CAMOFOX_BIND_HOST=127.0.0.1`，連線亦走`127.0.0.1`(不經`localhost`，以免同埠另有他人綁在`::1`時被帶走)；呼叫端行程已設`CAMOFOX_BIND_HOST`者(去除前後空白後非空)以該值傳入，不覆蓋，此時連線主機隨該位址：萬用位址(`0.0.0.0`、`::`、`[::]`)連`localhost`，IPv6位址字面自動加方括號(`::1`連`[::1]`)，其餘(`localhost`、具體IPv4位址、主機名)連該位址本身，使server綁在哪就連哪。
+- 該套件之Sentry回報只在環境變數`SENTRY_DSN`有值時啟用；本套件不代設、不清除，呼叫端行程若設了即原樣傳入server。其餘環境變數亦原樣傳入。
+
 #### Functions:
 | function | description |
 | --- | --- |
@@ -166,15 +171,15 @@ await test()
 | `camofox-not-found` | 未安裝`@askjo/camofox-browser` | 否 |
 | `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗 | 是（已自動重試） |
 | `camofox-empty` | Camofox取得之snapshot確實無足量內容 | 否 |
-| `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果 | 否 |
+| `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果（含回傳值之欄位讀取拋錯） | 否 |
 | `empty-content` | 解析出之正文未達最低字數 | 否 |
-| `adapter-error` | adapter之`match`拋錯（顯性回報，不靜默改用預設解析器） | 否，須修adapter |
+| `adapter-error` | adapter之`match`拋錯，或adapter物件／`opt.adapters`陣列之欄位讀取拋錯（取值器、疊代器；`message`為固定詞彙如`invalid opt.adapters[0].match: must be a readable value`，不附取值器之錯誤文字）。顯性回報，不靜默改用預設解析器；發出請求前即回，`attempts`為空陣列 | 否，須修adapter |
 | `adapter-parse-failed` | adapter回`success:false`且未自報`reason` | 否 |
 | `adapter-parse-miss` | adapter命中網域但頁面缺少其預期之結構 | 否 |
-| `adapter-fetch-error` | adapter之`fetch`拋錯或回傳形狀不合契約（不落回階梯） | 否，須修adapter |
+| `adapter-fetch-error` | adapter之`fetch`拋錯或回傳形狀不合契約（含回傳值之欄位讀取拋錯；不落回階梯） | 否，須修adapter |
 | `adapter-fetch-skip` | adapter之`fetch`表明此網址不適用，改由階梯抓取 | — |
 | `adapter-fetch-miss` | adapter之`fetch`取得回應但形狀不合預期（非JSON、非物件或無正文），與`adapter-parse-miss`對稱 | 否 |
-| `fetcher-error` | 抓取器拋錯或回傳形狀不合契約 | 否 |
+| `fetcher-error` | 抓取器拋錯或回傳形狀不合契約（含回傳值之欄位讀取拋錯） | 否 |
 | `internal-address` | 套件自行推導之網址（轉址參數提取）於抓取後解析至內網或保留位址 | 否 |
 | `headed-not-allowed` | `allowHeaded:false`而略過Playwright有頭階；於`attempts`之`skipped`列，且在明給`method:'playwright-headed'`時同為頂層失敗歸因 | 否，改給`allowHeaded:true`或改用其他方法 |
 | `captcha` | 判識為CAPTCHA或反爬蟲攔阻頁 | 否，該站需更高階抓取方法 |
@@ -245,13 +250,15 @@ let r = await fetchWeb(url, {
 
 `match`為函數時其回傳值會作為`ctx`傳給`parse`（回`true`時`ctx`為`null`）。`parse`回傳`success:false`時可自報`reason`，該值原樣保留至頂層與`attempts`。
 
-`parse`另有**第四個參數`meta`**，形狀為`{requestUrl, finalUrl, httpCode, method, contentKind}`。它存在的理由是：adapter必須以**請求網址**挑選（抓取前才知道要不要用`fetch`掛點），但內容可能來自轉址後的別站——`navigateWithRedirectWait`更是刻意等到host脫離原host。故套件把「這份內容實際來自哪裡」交給adapter，由知道該站台的人自己判斷，而不是由套件代為猜測。既有的三參數adapter不受影響（JS對多餘參數天生相容）。
+`parse`另有**第四個參數`meta`**，形狀為`{requestUrl, finalUrl, httpCode, method, contentKind}`（`httpCode`為抓取器回報之HTTP狀態碼，如curl階之`200`；camofox階取不到，為`undefined`）。它存在的理由是：adapter必須以**請求網址**挑選（抓取前才知道要不要用`fetch`掛點），但內容可能來自轉址後的別站——`navigateWithRedirectWait`更是刻意等到host脫離原host。故套件把「這份內容實際來自哪裡」交給adapter，由知道該站台的人自己判斷，而不是由套件代為猜測。既有的三參數adapter不受影響（JS對多餘參數天生相容）。
 
 **`inspect: false` 的用途**：通用判識會把「內嵌結構化資料但可見文字極少」的頁面判為空內容而升級，於是註冊了adapter、自知如何解析該站台的呼叫端，其adapter根本輪不到被呼叫。此欄使豁免範圍**只限該adapter命中之網址**；`opt.inspect`則是整次呼叫的總開關。
 
 兩者不對稱是刻意的：`opt.inspect=false`位階較高，adapter不能把判識開回來——否則呼叫端就失去一個能一律關閉的總開關。此欄對內建與使用端adapter一視同仁。
 
-adapter的挑選在計畫執行前只做一次（`match`只被呼叫一次，即使階梯升級跨多階）；`match`拋錯時**不發出任何請求**即回報`adapter-error`，`attempts`為空陣列。完整契約以`src/adapterContract.mjs`為唯一事實來源。
+adapter的挑選在計畫執行前只做一次（`match`只被呼叫一次，即使階梯升級跨多階）；`match`拋錯時**不發出任何請求**即回報`adapter-error`，`attempts`為空陣列。`opt.adapters`陣列或adapter物件之欄位讀取拋錯（取值器、疊代器；如Proxy或類別getter）同樣回報`adapter-error`，`message`為固定詞彙（`invalid opt.adapters[i].key: must be a readable value`，索引為其在`opt.adapters`之位置，不附取值器之錯誤文字），`useDefaultAdapters:false`時亦然（不會靜默改走預設解析）。
+
+adapter之各欄於挑選時**讀一次成快照**（`id`、`match`、`parse`、`fetch`；命中後再讀`inspect`、`fallback`），其後一律用快照，故「檢核之值」即「使用之值」；函數欄仍以**你的原物件為`this`**呼叫（物件字面量以`this`取其他欄位、類別實例之私有欄位與私有方法照常可用）。於`match`等掛點執行中改寫自身欄位者，改寫不影響本次呼叫。`parse`、`fetch`之回傳值亦同：欄位讀取拋錯回報為`parse-error`、`adapter-fetch-error`，失敗之`message`非字串者轉為字串（數字、`Symbol`）或固定詞彙，一律不使`fetchWeb` reject。完整契約以`src/adapterContract.mjs`為唯一事實來源。
 
 ##### `fetch`：取代爬取
 
@@ -321,11 +328,12 @@ let r = await fetchWeb(url, {
 
 `test`收到的`ctx`為`{html, lower, title, titleLower, visible}`，其中`visible`為估算之可見文字且為惰性計算。命中者使該階判為`blocked`，`type`與`message`即所註冊者，`auto`模式據此升級至下一階。
 
-須知的三點：
+須知的四點：
 
 - **註冊者一定會被比對**。內建之弱判準受一道「內容量閘門」保護（可見文字過多即不比對，以免談論反爬蟲的正常長文被誤殺），該閘門**不套用於**使用端判識器——否則長篇攔阻頁這個唯一動機情境正好落在閘門之上，註冊了也不會生效。相對地，**判準之精確度由呼叫端負責**：請取攔阻頁專屬之字串，不要用該站正常文章也會出現的詞。
 - **`evidence`選填**。判準若依賴script來源、class、id或meta標籤，標`evidence:'structural'`；Camofox階之內容由accessibility snapshot合成，結構已被剝除，標記後該階即不比對此判識器。未標時視為`'semantic'`。
-- **不合契約者略過，拋錯只略過該項**。判識器是補充保護，一個寫壞不會使整次抓取失敗（與adapter刻意不同：adapter是內容來源，`match`拋錯會顯性回報`adapter-error`）。
+- **不合契約者略過，拋錯只略過該項**。判識器是補充保護，一個寫壞不會使整次抓取失敗（與adapter刻意不同：adapter是內容來源，`match`拋錯會顯性回報`adapter-error`）。「拋錯」含`test`、`message`函數之執行拋錯，以及判識器物件之欄位、`opt.detectors`陣列之索引讀取拋錯（取值器、Proxy；判識器只以索引逐項讀取，不使用疊代器）：只略過該項，其餘判識器照常運作；`useShowLog`開啟時以警告指出索引與欄位（如`invalid opt.detectors[1].test: must be a readable value — skipped`）。各欄讀一次成快照，`message`、`test`以你的原物件為`this`呼叫。
+- **`test`須為同步函數，`message`須回傳字串**。`test`回傳Promise者（如`async`函數）略過該項並警告（原本Promise恆為truthy，每個頁面都被判為攔阻，其reject更成為未處理之拒絕）；需要非同步資訊者於註冊前取得、經閉包帶入。`message`函數回傳非字串者，仍依`test`之判定擋下，訊息改用`detector <id> matched`。
 
 完整契約以`src/detectorContract.mjs`為唯一事實來源。`opt.inspect=false`會一併關閉內建與使用端判識器。
 
@@ -404,6 +412,16 @@ srv.close()
 | 合成之`html`（camofox、Shadow DOM穿透、msn重組） | 引號、撇號、重音符原樣（msn另轉雙引號） | 轉為`&quot;`、`&apos;`、`&grave;`；解析出之`title`、`content`不變 | 以原文字面比對`html`或`visible`之自訂判識器（如`you're`；`visible`中該符號成為空白）改比對實體或解析後文字 |
 | `fetchedAt`（`fetchWeb`） | 系統時鐘年份超過9999時完整輸出 | 年份超出0000至9999時為`''`（`wsemi`之`now2str`行為） | 無（正常時鐘不受影響） |
 | 內建格隆匯解析之反轉義 | 字面之反斜線加`n`被解成反斜線加換行 | 依單次掃描反轉義 | 無 |
+| Camofox當機回報 | 隨`@askjo/camofox-browser`預設開啟 | 本套件起server時傳`CAMOFOX_CRASH_REPORT_ENABLED=false`；僅呼叫端行程之同名環境變數經`wsemi`之`cbol`判為`true`時才開啟 | 要保留當機回報（含自架之`CAMOFOX_CRASH_REPORT_URL`）者，於呼叫端行程設`CAMOFOX_CRASH_REPORT_ENABLED=true` |
+| Camofox server之綁定位址 | 不指定，綁全部介面 | 預設`127.0.0.1`，連線亦走`127.0.0.1`；呼叫端行程已設`CAMOFOX_BIND_HOST`者以該值傳入，連線主機隨之（萬用位址連`localhost`、IPv6字面加方括號、其餘連該位址） | 要自遠端連該server者，於呼叫端行程設`CAMOFOX_BIND_HOST` |
+| adapter物件或`opt.adapters`陣列之欄位讀取拋錯 | 函數reject（`useDefaultAdapters:false`時陣列讀取拋錯則被視為空陣列，靜默改走預設解析） | `reason:'adapter-error'`，`message`為固定詞彙，`attempts`為空陣列，不發出請求 | 修正adapter（取值器、Proxy、疊代器須能安全讀取） |
+| adapter欄位之讀取時點 | 檢核、挑選、取用各處各讀一次 | 挑選時各欄讀一次成快照（命中後再讀`inspect`、`fallback`），其後只用快照；函數欄仍以原物件為`this`呼叫 | 於掛點執行中改寫自身欄位（如`match`內改寫`parse`）者，改寫不再影響本次呼叫 |
+| 判識器之欄位、陣列讀取拋錯，與`this` | 函數reject；`message`、`test`以本套件正規化後之複本為`this`（取不到類別私有欄位） | 略過該項（`useShowLog`開啟時警告指出索引與欄位），其餘判識器照常；`message`、`test`以使用端原物件為`this` | 無 |
+| 判識器`message`函數回傳非字串（`Symbol`、無原型物件、Promise等） | 函數reject | 仍依`test`之判定擋下，`message`為`'detector <id> matched'` | 無 |
+| 判識器`test`回傳Promise（如`async`函數） | 恆判為攔阻（Promise恆為truthy），其reject成為未處理之拒絕 | 略過該項並警告，不成為未處理之拒絕 | `test`改為同步函數；需非同步資訊者於註冊前取得、經閉包帶入 |
+| `parse`、`fetch`或抓取器之回傳值欄位讀取拋錯 | 函數reject | 分別回報為`parse-error`、`adapter-fetch-error`、`fetcher-error`（`adapter-fetch-error`不落回階梯） | 無 |
+| 抓取器失敗結果之`message`非字串 | 原樣輸出，或於字串串接處使函數reject | 數字、`Symbol`轉為字串，其餘改為固定詞彙（`<前綴>returned non-string message`）；未給與`null`維持原樣 | 以非字串`message`傳資料者改用`reason` |
+| `parse`之`meta.httpCode` | 恆為`undefined`（抓取層未帶出） | 為抓取器回報之HTTP狀態碼 | 無（既有三參數adapter不受影響） |
 
 ## Tests
 

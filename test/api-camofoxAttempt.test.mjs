@@ -2,12 +2,14 @@ import './tools/browserGuard.mjs'
 import assert from 'assert'
 import childProcess from 'child_process'
 import fs from 'fs'
+import http from 'http'
 import net from 'net'
 import path from 'path'
 import util from 'util'
 import { syncBuiltinESMExports } from 'module'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import runCamofoxAttempt from '../src/runCamofoxAttempt.mjs'
+import * as camofoxAttempt from '../src/runCamofoxAttempt.mjs'
 import fetchWebByCamofox from '../src/fetchWebByCamofox.mjs'
 import withCamofoxFake from './tools/withCamofoxFake.mjs'
 import { isCI, camofoxInstalled } from './tools/env.mjs'
@@ -195,6 +197,256 @@ describe('runCamofoxAttempt之清理與行為(假server腳本)', function() {
         let r = [t.reason, t.message]
         let rr = ['camofox-error', 'tab creation failed: cannot open https://***@h.example/a?token=***']
         assert.strict.deepEqual(r, rr)
+    })
+
+})
+
+
+//本套件起camofox server時交給它之環境(當機回報開關、綁定位址)。
+//被fake掉者: camofox server對這些環境變數之實際處置(以camofoxScriptServer之envFile記錄其收到之值;
+//camofox對'false'才關閉回報、未設綁定位址即綁全部介面, 本檔不驗證, 依其原始碼所述);
+//真實部分: 真子行程、真環境變數傳遞、真HTTP連線
+describe('server環境之當機回報開關與綁定位址(假server腳本)', function() {
+
+    this.timeout(120000)
+
+    //每案先存後刪相關環境變數(test/tools/env.mjs於匯入時已把回報開關設為'false', 不刪則修前亦綠), finally還原
+    let ENV_KEYS = ['CAMOFOX_CRASH_REPORT_ENABLED', 'camofox_crash_report_enabled', 'CAMOFOX_BIND_HOST', 'camofox_bind_host', 'camofox_port', 'WFW_ENV_PASS_PROBE']
+    let saved = null
+
+    let stashEnv = () => {
+        saved = {}
+        for (let k of ENV_KEYS) {
+            saved[k] = Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : undefined
+            delete process.env[k]
+        }
+    }
+
+    let restoreEnv = () => {
+        for (let k of ENV_KEYS) {
+            delete process.env[k]
+        }
+        for (let k of ENV_KEYS) {
+            if (saved[k] !== undefined) {
+                process.env[k] = saved[k]
+            }
+        }
+        saved = null
+    }
+
+    //跑一次嘗試並讀回server收到之環境
+    let runEnv = async (name, cfg = {}) => {
+        let envFile = path.join(FD_TMP, name + '.json')
+        let port = await freePort()
+        let t = await runAttempt({ envFile }, { port, ...cfg })
+        assert.ok(t.ok, 'attempt failed: ' + t.reason + ' ' + t.message)
+        assert.ok(fs.existsSync(envFile), 'envFile not written')
+        return { got: JSON.parse(fs.readFileSync(envFile, 'utf8')), port }
+    }
+
+    //本機能否於指定位址監聽(測試機無IPv6或不收127.0.0.2時略過相關案)
+    let canBind = (host) => new Promise((resolve) => {
+        let s = net.createServer()
+        s.once('error', () => resolve(false))
+        s.listen(0, host, () => s.close(() => resolve(true)))
+    })
+
+    //以呼叫端之綁定位址環境變數(bindEnv, undefined為不設)跑一次嘗試, 回傳server收到之Host標頭(去重)
+    //server監聽位址由listenHost決定(被fake掉者: 真server依CAMOFOX_BIND_HOST綁定, 本檔之假server腳本不讀它)
+    let runHost = async (name, bindEnv, listenHost) => {
+        let hostFile = path.join(FD_TMP, name + '.txt')
+        let port = await freePort()
+        if (bindEnv !== undefined) {
+            process.env.CAMOFOX_BIND_HOST = bindEnv
+        }
+        let t = await runAttempt({ hostFile, host: listenHost }, { port, serverStartTimeoutMs: 8000 })
+        assert.ok(t.ok, 'attempt failed: ' + t.reason + ' ' + t.message)
+        let hosts = [...new Set(fs.readFileSync(hostFile, 'utf8').trim().split('\n'))]
+        return { hosts, port }
+    }
+
+    before(function() {
+        fs.mkdirSync(FD_TMP, { recursive: true })
+    })
+
+    after(function() {
+        fs.rmSync(FD_TMP, { recursive: true, force: true })
+    })
+
+    beforeEach(function() {
+        stashEnv()
+    })
+
+    afterEach(function() {
+        restoreEnv()
+    })
+
+    it('呼叫端未設回報開關時, server收到false', async function() {
+        let { got, port } = await runEnv('crash-unset')
+        let r = [got.crash, got.port]
+        let rr = ['false', String(port)]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端設為true時, server收到true', async function() {
+        process.env.CAMOFOX_CRASH_REPORT_ENABLED = 'true'
+        let { got } = await runEnv('crash-true')
+        let r = got.crash
+        let rr = 'true'
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('buildServerEnv: 非true之值一律傳false, 只有去空白後為true者傳true, 其餘環境變數照帶', function() {
+        assert.ok(typeof camofoxAttempt.buildServerEnv === 'function', 'buildServerEnv is not exported')
+        process.env.WFW_ENV_PASS_PROBE = 'probe-value'
+        let rows = [['', 'false'], ['FALSE', 'false'], ['TRUE', 'false'], ['0', 'false'], ['1', 'false'], ['yes', 'false'], ['false', 'false'], ['true', 'true'], [' true ', 'true']]
+        let r = []
+        for (let [v] of rows) {
+            process.env.CAMOFOX_CRASH_REPORT_ENABLED = v
+            r.push(camofoxAttempt.buildServerEnv(8123).CAMOFOX_CRASH_REPORT_ENABLED)
+        }
+        let rr = rows.map((v) => v[1])
+        assert.strict.deepEqual(r, rr)
+        let env = camofoxAttempt.buildServerEnv(8123)
+        let r2 = [env.CAMOFOX_PORT, env.WFW_ENV_PASS_PROBE]
+        let rr2 = ['8123', 'probe-value']
+        assert.strict.deepEqual(r2, rr2)
+    })
+
+    it('僅以小寫名稱設為true時仍傳true(Windows之環境變數不分大小寫; 只在win32斷言)', async function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        process.env.camofox_crash_report_enabled = 'true'
+        let { got } = await runEnv('crash-lower')
+        let r = got.crash
+        let rr = 'true'
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('不改寫呼叫端之process.env', async function() {
+        await runEnv('crash-env-intact')
+        let r = [process.env.CAMOFOX_CRASH_REPORT_ENABLED, process.env.CAMOFOX_BIND_HOST]
+        let rr = [undefined, undefined]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端未設綁定位址(或僅空白)時, server收到127.0.0.1', async function() {
+        let a = await runEnv('bind-unset')
+        process.env.CAMOFOX_BIND_HOST = '  '
+        let b = await runEnv('bind-blank')
+        let r = [a.got.bind, b.got.bind]
+        let rr = ['127.0.0.1', '127.0.0.1']
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端自設綁定位址時原樣傳(不覆蓋)', async function() {
+        process.env.CAMOFOX_BIND_HOST = '0.0.0.0'
+        let { got } = await runEnv('bind-user')
+        let r = got.bind
+        let rr = '0.0.0.0'
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('buildServerEnv(Windows): 以不同大小寫名稱設定者, 傳給server之環境各名稱只留一鍵且值為本套件所定(只在win32斷言)', function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        process.env.camofox_crash_report_enabled = 'true'
+        process.env.camofox_bind_host = ' 10.0.0.9 '
+        process.env.camofox_port = '1'
+        let env = camofoxAttempt.buildServerEnv(8123)
+        let pick = (name) => Object.keys(env).filter((k) => k.toUpperCase() === name).map((k) => [k, env[k]])
+        let r = [pick('CAMOFOX_CRASH_REPORT_ENABLED'), pick('CAMOFOX_BIND_HOST'), pick('CAMOFOX_PORT')]
+        let rr = [
+            [['CAMOFOX_CRASH_REPORT_ENABLED', 'true']],
+            [['CAMOFOX_BIND_HOST', '10.0.0.9']],
+            [['CAMOFOX_PORT', '8123']],
+        ]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('buildBaseUrl: 連線主機隨綁定位址(未設或萬用位址連localhost, IPv6字面加方括號, 具體位址原樣)', function() {
+        assert.ok(typeof camofoxAttempt.buildBaseUrl === 'function', 'buildBaseUrl is not exported')
+        let rows = [
+            [undefined, 'localhost'],
+            ['', 'localhost'],
+            ['  ', 'localhost'],
+            ['127.0.0.1', '127.0.0.1'],
+            ['localhost', 'localhost'],
+            ['0.0.0.0', 'localhost'],
+            ['::', 'localhost'],
+            ['[::]', 'localhost'],
+            ['::1', '[::1]'],
+            ['[::1]', '[::1]'],
+            ['fe80::1', '[fe80::1]'],
+            ['192.168.1.5', '192.168.1.5'],
+            ['camofox.internal', 'camofox.internal'],
+            [' 192.168.1.5 ', '192.168.1.5'],
+        ]
+        let r = rows.map(([v]) => camofoxAttempt.buildBaseUrl({ CAMOFOX_BIND_HOST: v }, 8123))
+        let rr = rows.map(([, h]) => 'http://' + h + ':8123')
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('未設綁定位址時連線所用之Host標頭為127.0.0.1:埠', async function() {
+        let { hosts, port } = await runHost('host-default', undefined, '127.0.0.1')
+        let r = hosts
+        let rr = ['127.0.0.1:' + port]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端自設萬用位址時連localhost(server綁全部介面)', async function() {
+        let { hosts, port } = await runHost('host-wildcard', '0.0.0.0', undefined)
+        let r = hosts
+        let rr = ['localhost:' + port]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端自設具體位址時連該位址(server只綁該位址, localhost連不到)', async function() {
+        if (!(await canBind('127.0.0.2'))) {
+            this.skip()
+        }
+        let { hosts, port } = await runHost('host-specific', '127.0.0.2', '127.0.0.2')
+        let r = hosts
+        let rr = ['127.0.0.2:' + port]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('呼叫端自設IPv6位址時連該位址(加方括號)', async function() {
+        if (!(await canBind('::1'))) {
+            this.skip()
+        }
+        let { hosts, port } = await runHost('host-ipv6', '::1', '::1')
+        let r = hosts
+        let rr = ['[::1]:' + port]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('本套件代設綁定位址時連127.0.0.1而非localhost(同埠另有他人綁在::1之server時不被帶走)', async function() {
+        let port = await freePort()
+        let decoyHits = 0
+        let decoy = http.createServer((req, res) => {
+            decoyHits += 1
+            res.writeHead(500)
+            res.end('decoy')
+        })
+        let bound = await new Promise((resolve) => {
+            decoy.once('error', () => resolve(false))
+            decoy.listen(port, '::1', () => resolve(true))
+        })
+        if (!bound) {
+            this.skip()
+        }
+        try {
+            let t = await runAttempt({ host: '127.0.0.1' }, { port, serverStartTimeoutMs: 8000 })
+            let r = [t.ok, decoyHits]
+            let rr = [true, 0]
+            assert.strict.deepEqual(r, rr, t.ok ? '' : t.reason + ' ' + t.message)
+        }
+        finally {
+            await new Promise((resolve) => decoy.close(resolve))
+        }
     })
 
 })

@@ -14,6 +14,12 @@ import { spawn } from 'child_process'
 //  hang        GET /tabs收到後不回應(模擬server已監聽但卡住)
 //  createError POST /tabs回{error:<此字串>}
 //  snapshot    GET snapshot之回應物件
+//  host        指定監聽位址(未給則不指定, 涵蓋127.0.0.1與::1)
+//  hostFile    逐列寫入收到之請求所帶之Host標頭(即受測物連線所用之主機與埠), 供驗證連線位址
+//  envFile    啟動時把本行程所收到之環境變數寫入該檔{crash,port,bind}(未設者為null):
+//              crash=CAMOFOX_CRASH_REPORT_ENABLED, port=CAMOFOX_PORT, bind=CAMOFOX_BIND_HOST,
+//              供驗證受測物交給camofox server之環境(當機回報開關、綁定位址)。
+//              被fake掉者: camofox server對這些環境變數之實際處置(本檔只記錄收到之值, 不實作其行為)
 //
 //安全網: 本行程與孫行程皆於90秒後自行結束, 受測物未清理時(變異、缺陷)不留孤兒
 let mode = JSON.parse(process.env.WFW_FAKE_CAMOFOX || '{}')
@@ -27,6 +33,15 @@ if (mode.pidFile) {
     let child = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${LIFE_MS})`], { stdio: 'ignore', windowsHide: true, detached: true })
     child.unref()
     fs.writeFileSync(mode.pidFile, JSON.stringify({ server: process.pid, child: child.pid }))
+}
+
+
+if (mode.envFile) {
+    fs.writeFileSync(mode.envFile, JSON.stringify({
+        crash: process.env.CAMOFOX_CRASH_REPORT_ENABLED ?? null,
+        port: process.env.CAMOFOX_PORT ?? null,
+        bind: process.env.CAMOFOX_BIND_HOST ?? null,
+    }))
 }
 
 
@@ -45,6 +60,9 @@ let server = http.createServer((req, res) => {
         let pathname = (req.url || '').split('?')[0]
         if (mode.logFile) {
             fs.appendFileSync(mode.logFile, JSON.stringify({ method: req.method, url: pathname, body }) + '\n')
+        }
+        if (mode.hostFile) {
+            fs.appendFileSync(mode.hostFile, String(req.headers.host) + '\n')
         }
         if (req.method === 'GET' && pathname === '/tabs') {
             if (mode.hang) {
@@ -66,5 +84,6 @@ let server = http.createServer((req, res) => {
 })
 
 
-//不指定host, 同時涵蓋localhost解析為127.0.0.1與::1
-server.listen(Number(process.env.CAMOFOX_PORT))
+//預設不指定host, 同時涵蓋localhost解析為127.0.0.1與::1; mode.host指定時只綁該位址
+//(供驗證受測物連線所用之主機: 同埠另有他人綁在::1之server時, 連到localhost者會連到他人之server)
+server.listen(Number(process.env.CAMOFOX_PORT), mode.host || undefined)
