@@ -5,6 +5,7 @@ import fetchWebByCurl from './fetchWebByCurl.mjs'
 import fetcherOf from './fetcherSeam.mjs'
 import escHtml from './escHtml.mjs'
 import errText from './errText.mjs'
+import { copyOpt } from './getOpt.mjs'
 
 
 //MSN 內建 adapter：網址比對與 fetch 掛點
@@ -99,7 +100,7 @@ function _miss(message) {
  * 經 msn 內容 API 取得內容，重組為 HTML 文件
  *
  * 作為內建 msn adapter 之 fetch 掛點。API 之請求走本套件之 curl 抓取器，
- * 故 User-Agent、重試與 HTTP 狀態判準與其餘抓取一致；opt 原樣轉傳，並沿用 opt._fetchers.curl 測試接縫
+ * 故 User-Agent、重試與 HTTP 狀態判準與其餘抓取一致；opt 除自訂標頭 headers 外原樣轉傳，並沿用 opt._fetchers.curl 測試接縫
  *
  * @param {String} url 輸入內容頁網址字串，本函數僅用於訊息
  * @param {Object} opt 輸入設定物件，轉傳給 curl 抓取器
@@ -133,7 +134,9 @@ async function fetchMsn(url, opt, ctx) {
     let curl = fetcherOf(opt, 'curl', fetchWebByCurl)
     let r
     try {
-        r = await curl(API_BASE + ctx.id, opt)
+
+        //自訂標頭是給呼叫端所指定之網址的, 不帶到本套件自行推導之API網址
+        r = await curl(API_BASE + ctx.id, copyOpt(opt, { headers: undefined }))
     }
     catch (err) {
         return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + errText(err) }

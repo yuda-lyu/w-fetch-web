@@ -1,3 +1,4 @@
+import './tools/noDns.mjs'
 import assert from 'assert'
 import snapshotToHtml from '../src/snapshotToHtml.mjs'
 import { snapshotToHtml as reExported } from '../src/fetchWebByCamofox.mjs'

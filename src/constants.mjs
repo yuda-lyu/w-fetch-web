@@ -1,6 +1,13 @@
 //最低有效字數(解析後)
 let MIN_CONTENT = 50
 
+//opt.navigationTimeoutMs之預設毫秒: 頁面導航之時限, 瀏覽器類各階之DNS查詢亦以此為限
+let DEFAULT_NAV_TIMEOUT_MS = 15000
+
+//導航後等待頁面自行轉址之最長毫秒。meta refresh之延遲超過本值者等不到、無從跟隨,
+//故判識亦以本值分界(見inspectHtml): 兩處須為同一個值, 否則會為等不到之轉址白等一階
+let REDIRECT_WAIT_MS = 10000
+
 //opt.method之自動階梯升級選項
 //與METHOD_*不同層: 它是**輸入**選項而非結果之方法名, 不會出現在任何結果的method欄位
 let METHOD_AUTO = 'auto'
@@ -64,7 +71,7 @@ let REASONS = Object.freeze({
     'adapter-fetch-skip': 'adapter之fetch表明此網址不適用, 改由階梯抓取',
     'adapter-fetch-miss': 'adapter之fetch取得回應但其形狀不合預期(非JSON、非物件或無正文), 與adapter-parse-miss對稱',
     'fetcher-error': '抓取器拋錯或回傳形狀不合契約',
-    'internal-address': '套件自行推導之網址(轉址參數提取)於抓取後解析至內網或保留位址',
+    'internal-address': '套件自行推導之網址(轉址參數提取)指向內網或保留位址, 或呼叫端給定之公開網址轉址至內網',
 
     //呼叫端禁止所致, 未啟動任何瀏覽器
     //opt.allowHeaded為false時, 階梯之有頭階被剔除而於attempts留一列status:'skipped'之紀錄;
@@ -92,6 +99,8 @@ let REASONS = Object.freeze({
 
 export {
     MIN_CONTENT,
+    DEFAULT_NAV_TIMEOUT_MS,
+    REDIRECT_WAIT_MS,
     METHOD_AUTO,
     METHOD_CURL,
     METHOD_PW_HEADLESS,

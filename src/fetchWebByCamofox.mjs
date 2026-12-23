@@ -5,6 +5,7 @@ import withRetry from './withRetry.mjs'
 import resolveCamofoxServer from './resolveCamofoxServer.mjs'
 import snapshotToHtml from './snapshotToHtml.mjs'
 import runCamofoxAttempt from './runCamofoxAttempt.mjs'
+import { readNavTimeout } from './addressGuard.mjs'
 import { getOptPInt, getOptP0Int, getOptPort, getOptBool } from './getOpt.mjs'
 import { METHOD_CAMOFOX as METHOD } from './constants.mjs'
 
@@ -37,8 +38,9 @@ let SNAPSHOT_MIN_CHARS = 50
  * 該套件之server.js無任何export且於top-level即無條件listen，故只能spawn為子行程執行，
  * 不可直接import；解析不到安裝位置時回傳reason='camofox-not-found'。
  *
- * 失敗歸因分三種：'camofox-not-found'為未安裝、'camofox-empty'為頁面確實無足量內容（重試無益）、
- * 'camofox-error'為server啟動失敗、tab建立失敗或snapshot傳輸失敗（可重試）
+ * 失敗歸因分四種：'camofox-not-found'為未安裝、'camofox-empty'為頁面確實無足量內容（重試無益）、
+ * 'camofox-error'為server啟動失敗、tab建立失敗、snapshot傳輸失敗或推導而來之網址查不到名稱（可重試）、
+ * 'internal-address'為推導而來之網址指向內網或公開網址轉到內網（不重試，規則見addressGuard）
  *
  * **同一埠號同時只能有一個抓取在進行，本函數不可並行呼叫。**
  * Camofox server綁定固定埠（預設19377），且就緒探測只確認該埠有服務回應、不驗證是否為自己啟動者。
@@ -54,8 +56,9 @@ let SNAPSHOT_MIN_CHARS = 50
  * @param {Integer} [opt.snapshotRetries=3] 輸入snapshot內容不足時之重取次數整數，預設3
  * @param {Integer} [opt.snapshotWaitMs=5000] 輸入snapshot重取間隔毫秒整數，預設5000
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Integer} [opt.navigationTimeoutMs=15000] 輸入查詢主機名之最長等待毫秒整數，預設15000；呼叫端給定之網址查不到名稱仍會續行，故至多等3秒
  * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避與snapshot重取訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，因走到內網而擋下者另帶finalUrl（該內網網址，不含帳密），未安裝或server於本機起不來者另帶launchCode（'E_NOT_INSTALLED'、'E_SPAWN'、'E_START_TIMEOUT'），本函數不會reject
  * @example
  *
  * import fetchWebByCamofox from './src/fetchWebByCamofox.mjs'
@@ -96,6 +99,7 @@ async function fetchWebByCamofox(url, opt = {}) {
             url,
             message: '@askjo/camofox-browser not installed (npm install @askjo/camofox-browser)',
             reason: 'camofox-not-found',
+            launchCode: 'E_NOT_INSTALLED',
             method: METHOD,
             fetchedAt,
             attempts: 0,
@@ -114,6 +118,9 @@ async function fetchWebByCamofox(url, opt = {}) {
     //snapshotWaitMs
     let snapshotWaitMs = getOptP0Int(opt, 'snapshotWaitMs', DEFAULT_SNAPSHOT_WAIT_MS)
 
+    //navTimeout
+    let navTimeout = readNavTimeout(opt)
+
     //maxRetries
     let maxRetries = getOptP0Int(opt, 'maxRetries', DEFAULT_MAX_RETRIES)
 
@@ -122,6 +129,8 @@ async function fetchWebByCamofox(url, opt = {}) {
 
     //單次嘗試自行擁有server之生命週期, 回傳時資源已釋放, 故退避期間不會有殘留server佔用埠
     let r = await withRetry(() => runCamofoxAttempt(url, {
+        opt,
+        navTimeout,
         camofoxServer,
         port,
         serverStartTimeoutMs,
@@ -136,7 +145,8 @@ async function fetchWebByCamofox(url, opt = {}) {
     })
 
     if (r.ok) {
-        let pageTitle = r.snapshot.match(/heading\s+"(.+?)"\s*\[level=1\]/)?.[1] || ''
+        //snapshot為每行一個節點, 錨定行首使每行只比對一次, 處理時間與輸入長度成正比
+        let pageTitle = r.snapshot.match(/^[ \t]*(?:- *)?'?heading\s+"(.+?)"\s*\[level=1\]/m)?.[1] || ''
         let html = snapshotToHtml(r.snapshot, pageTitle)
         return {
             status: 'success',
@@ -160,6 +170,8 @@ async function fetchWebByCamofox(url, opt = {}) {
         url,
         message: r.message,
         reason: r.reason,
+        ...(r.finalUrl ? { finalUrl: r.finalUrl } : {}),
+        ...(r.launchCode ? { launchCode: r.launchCode } : {}),
         method: METHOD,
         fetchedAt,
         attempts: r.attempts,

@@ -1,5 +1,10 @@
 import { meetsMinContent } from './adapterContract.mjs'
 import extractHtmlTitle from './extractHtmlTitle.mjs'
+import htmlToText from './htmlToText.mjs'
+
+
+//標題尾端之站名(繁體與簡體)
+let SITE_NAMES = ['格隆匯', '格隆汇']
 
 
 //由Nuxt state字串中切出指定欄位之物件片段, 以大括號配對決定其邊界
@@ -74,7 +79,7 @@ function _unescape(s) {
  * 解析格隆匯之文章與快訊內文
  *
  * 由Nuxt SSR state中之dtbDetail(快訊)或articleDetail(文章)欄位取出content，
- * 反轉義後剝除HTML標籤與實體並壓縮空白；作為內建站台adapter之parse掛點使用
+ * 反轉義後剝除HTML標籤、還原實體並壓縮空白；作為內建站台adapter之parse掛點使用
  *
  * @param {String} html 輸入網頁HTML字串
  * @param {String} url 輸入網址字串，本解析器未使用
@@ -107,8 +112,8 @@ function parseGelonghui(html, url) {
 
         let raw = _unescape(match[1])
 
-        let content = raw.replace(/<[^>]+>/g, '').replace(/&[a-z]+;/gi, ' ').replace(/\s+/g, ' ').trim()
-        let title = extractHtmlTitle(html)
+        let content = htmlToText(raw)
+        let title = extractHtmlTitle(html, SITE_NAMES)
 
         if (!meetsMinContent(content)) {
             return { success: false, reason: 'empty-content', message: 'content too short (' + content.length + ' chars)' }

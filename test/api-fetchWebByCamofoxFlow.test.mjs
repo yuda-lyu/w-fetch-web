@@ -1,3 +1,4 @@
+import { LOOKUP_PUBLIC as _lookup } from './tools/noDns.mjs'
 import assert from 'assert'
 import includes from 'lodash-es/includes.js'
 import fetchWebByCamofox from '../src/fetchWebByCamofox.mjs'
@@ -41,7 +42,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('完整流程成功: 建立tab、取snapshot、關閉tab, 並轉換為HTML', async function() {
         this.timeout(120000)
         await withCamofoxFake({ snapshots: [snapOk] }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
             let r = [
                 t.status,
                 t.method,
@@ -60,7 +61,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('依序呼叫就緒探測、建立tab、取snapshot、關閉tab', async function() {
         this.timeout(120000)
         await withCamofoxFake({ snapshots: [snapOk] }, async (fake) => {
-            await fetchWebByCamofox(URL_T, { port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
             let r = [
                 fake.requests[0],
                 includes(fake.requests, 'POST /tabs'),
@@ -76,6 +77,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
         this.timeout(120000)
         await withCamofoxFake({ snapshots: [snapThin, snapThin, snapOk] }, async (fake) => {
             let t = await fetchWebByCamofox(URL_T, {
+                _lookup,
                 port: fake.port,
                 maxRetries: 0,
                 serverStartTimeoutMs: 10000,
@@ -93,6 +95,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
         this.timeout(120000)
         await withCamofoxFake({ snapshots: [snapThin] }, async (fake) => {
             let t = await fetchWebByCamofox(URL_T, {
+                _lookup,
                 port: fake.port,
                 maxRetries: 0,
                 serverStartTimeoutMs: 10000,
@@ -108,7 +111,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('建立tab失敗時回camofox-error並帶站方訊息', async function() {
         this.timeout(120000)
         await withCamofoxFake({ failCreate: true }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
             let r = [t.status, t.reason, includes(t.message, 'browser launch failed')]
             let rr = ['error', 'camofox-error', true]
             assert.strict.deepEqual(r, rr)
@@ -118,7 +121,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('依maxRetries重試整體流程', async function() {
         this.timeout(180000)
         await withCamofoxFake({ failCreate: true }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { port: fake.port, maxRetries: 1, serverStartTimeoutMs: 10000 })
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 1, serverStartTimeoutMs: 10000 })
             let nCreate = fake.requests.filter((s) => s === 'POST /tabs').length
             let r = [t.status, t.attempts, nCreate]
             let rr = ['error', 2, 2]
@@ -131,7 +134,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
 
         //預設port為19377, 故假server須綁在該埠方能攔截
         await withCamofoxFake({ snapshots: [snapOk], port: 19377 }, async () => {
-            let t = await fetchWebByCamofox(URL_T, {})
+            let t = await fetchWebByCamofox(URL_T, { _lookup })
             let r = [t.status, t.snapshotChars]
             let rr = ['success', 1200]
             assert.strict.deepEqual(r, rr)
@@ -144,7 +147,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
         //以notReady之假server佔住該埠: 就緒探測一律回500使輪詢至逾時,
         //同時真實camofox server因埠被佔而無法綁定, 不致啟動實體瀏覽器
         await withCamofoxFake({ notReady: true }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { port: fake.port, maxRetries: 0, serverStartTimeoutMs: 1500 })
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 1500 })
             let r = [
                 t.status,
                 t.reason,
@@ -163,6 +166,7 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
         //先前snapshot請求之錯誤被catch吞掉, 最終一律回camofox-empty, 呼叫端無從分辨
         await withCamofoxFake({ failSnapshot: true }, async (fake) => {
             let t = await fetchWebByCamofox(URL_T, {
+                _lookup,
                 port: fake.port,
                 maxRetries: 0,
                 serverStartTimeoutMs: 10000,

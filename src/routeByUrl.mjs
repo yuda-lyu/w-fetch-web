@@ -119,33 +119,20 @@ function requiresHeadless(url) {
 
 //判識B, query參數中含真實網址之轉址服務
 //
-//**本組之SSRF防護有兩層, 缺一不可**——此前只有第一層, 而它只擋掉整類威脅的一個變體。
-//
-//第一層: **每一條都必須以 ^https?:\/\/ 錨定網域**, 與本檔其餘四組一致。
-//  未錨定時該子字串出現在路徑任一處即命中: 實測
-//    https://attacker.example/p/youtube.com/redirect?q=http://169.254.169.254/latest/meta-data/
-//  會被提取出雲端metadata端點之網址並實際發出請求。
-//  **但這只擋掉「攻擊者自有網域模仿pattern」這個變體。**
-//
-//第二層: 提取出之目標須通過內網位址檢核(見_isUsableTarget與isInternalHost)。
-//  主變體不需要攻擊者自有網域——直接用**真正的**轉址服務網址帶任意目標即可, 它完整符合錨定:
-//    https://www.linkedin.com/redir/redirect?url=http%3A%2F%2F169.254.169.254%2F
-//  實測(以本機端點代替內網位址)該端點確實收到請求, 內容原樣回到呼叫端。
-//  它比「呼叫端直接傳內網網址」嚴重: 呼叫端若有白名單(只接受linkedin.com),
-//  上面那個輸入**會通過白名單**, 而後套件自行把它換成內網端點去抓——套件打穿了呼叫端的防線。
-//
-//呼叫端把使用者提供之網址交給fetchWeb是常見用法(知識庫類), 故此為可觸發之SSRF。
-//新增本組條目時兩層都要顧: 只加pattern而忘了目標檢核, 等於把第二層當成不存在
+//參數值是外來資料, 與呼叫端明確給定之網址性質不同, 故本組之防護有兩層, 缺一不可:
+//第一層  每一條都必須以 ^https?:\/\/ 錨定網域, 否則該子字串出現在路徑任一處即命中
+//第二層  取出之目標須經內網位址判別(isInternalHost), 指向內網者回type:'internal', 由fetchWeb直接以失敗回報
+//新增本組條目時兩層都要顧
 let URL_PARAM_PATTERNS = [
     { match: /^https?:\/\/(?:[\w-]+\.)*linkedin\.com\/redir\/redirect/, param: 'url' },
     { match: /^https?:\/\/(?:[\w-]+\.)*youtube\.com\/redirect/, param: 'q' },
 ]
-//提取出之目標是否可用
+
+
+//判別取出之目標
 //
-//目標取自query參數, 亦即**攻擊者可控之資料**, 與呼叫端明確給定之網址性質完全不同:
-//套件只把關自己推導出來的網址。呼叫端要抓自己的內網服務是正當用法, 不在此擋
-//(故本檢核只在本函數內, 不放進isValidUrl)
-function _isUsableTarget(target) {
+//網址一律以new URL()正規化後之href交給抓取器: 判別所依之主機與實際連線之主機須出自同一次解析
+function _classifyTarget(target) {
     let u
     try {
         u = new URL(target)
@@ -153,40 +140,42 @@ function _isUsableTarget(target) {
     catch {
 
         //解不出網址者交還給fetchWeb之isValidUrl回報invalid-url, 此處不越權判斷
-        return true
+        return { type: 'target', url: target }
     }
 
     //非http/https者(javascript:、file:、gopher:等)一律不提取
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-        return false
+        return null
     }
 
-    return !isInternalHost(u.hostname)
+    return { type: isInternalHost(u.hostname) ? 'internal' : 'target', url: u.href }
 }
 
 
 /**
- * 由轉址服務之網址中提取其query參數所帶之真實網址
+ * 由轉址服務之網址中讀取其query參數所帶之真實網址，並判別是否指向內網
  *
  * 僅處理已知會把目標網址放在query參數之服務；取出後之值已由URLSearchParams解碼一次，
  * 再解一次以處理雙重編碼，若該值非合法百分比序列則退回僅解碼一次之結果。
  *
- * 提取出之目標須通過內網位址檢核，指向迴環、私有網段、link-local或非http/https者一律不提取
+ * 原本: 目標指向內網時回傳null，與「未命中」無從區分，fetchWeb因此改以原網址走一般流程
+ * 為何不足: 原網址之站方仍可能把抓取器轉到該內網位址
+ * 現在: 指向內網者另以type:'internal'回報，fetchWeb據以直接失敗而不發任何請求
  *
  * @param {String} url 輸入網址字串
- * @returns {String|null} 命中且目標可用時回傳目標網址字串，未命中或目標指向內網時回傳null
+ * @returns {Object|null} 命中時回傳{type,url}，type為'target'(可用)或'internal'(指向內網)，url為正規化之目標網址(解不出網址者為原字串)；未命中、或目標非http/https時回傳null
  * @example
  *
- * import { extractRedirectTarget } from './src/routeByUrl.mjs'
+ * import { readRedirectTarget } from './src/routeByUrl.mjs'
  *
- * console.log(extractRedirectTarget('https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fa.com%2Fb'))
- * // => 'https://a.com/b'
+ * console.log(readRedirectTarget('https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fa.com%2Fb'))
+ * // => { type: 'target', url: 'https://a.com/b' }
  *
- * console.log(extractRedirectTarget('https://www.linkedin.com/redir/redirect?url=http%3A%2F%2F169.254.169.254%2F'))
- * // => null
+ * console.log(readRedirectTarget('https://www.linkedin.com/redir/redirect?url=http%3A%2F%2Fintranet%2F'))
+ * // => { type: 'internal', url: 'http://intranet/' }
  *
  */
-function extractRedirectTarget(url) {
+function readRedirectTarget(url) {
     for (let { match, param } of URL_PARAM_PATTERNS) {
         if (match.test(url)) {
             let u = new URL(url)
@@ -204,8 +193,7 @@ function extractRedirectTarget(url) {
                     out = target
                 }
 
-                //不可用之目標視為未命中: 改以原網址走一般流程, 而非把內網端點抓回來
-                return _isUsableTarget(out) ? out : null
+                return _classifyTarget(out)
             }
         }
     }
@@ -218,5 +206,5 @@ export {
     requiresCamofox,
     requiresJsRedirect,
     requiresHeadless,
-    extractRedirectTarget
+    readRedirectTarget
 }

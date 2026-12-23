@@ -10,9 +10,14 @@ import genID from 'wsemi/src/genID.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import execProcessKillPid from 'wsemi/src/execProcessKillPid.mjs'
 import errText from './errText.mjs'
+import dropUrlAuth from './dropUrlAuth.mjs'
+import { createBrowserAddressGuard } from './addressGuard.mjs'
 
 
 let IS_WIN = process.platform === 'win32'
+
+//server啟動、tab建立、snapshot傳輸與名稱查詢失敗所採之reason
+let REASON_CAMOFOX_ERROR = 'camofox-error'
 
 //單次HTTP請求之硬上限, 使server啟動與tab對話不致無限等待
 let FETCH_TIMEOUT_MS = 15000
@@ -175,7 +180,7 @@ function _waitReady(base, maxMs, isDead) {
 
 //與已就緒之server進行tab對話: 建立tab、重取snapshot至足量、關閉tab
 //取得tabId後即以try/finally保證DELETE, 不因中途失敗而遺留tab
-async function _runSession(base, url, cfg) {
+async function _runSession(base, url, cfg, guard) {
 
     let createRes = await _fetchTimeout(base + '/tabs', {
         method: 'POST',
@@ -187,7 +192,7 @@ async function _runSession(base, url, cfg) {
     if (!tabId) {
 
         //server回報之錯誤可能回顯網址, 遮罩其中之憑證
-        return { ok: false, reason: 'camofox-error', message: maskDiagText('tab creation failed: ' + (createJson?.error || createJson?.message || 'no tabId')) }
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: maskDiagText('tab creation failed: ' + (createJson?.error || createJson?.message || 'no tabId')) }
     }
 
     let snap = null
@@ -201,6 +206,14 @@ async function _runSession(base, url, cfg) {
             try {
                 let snapRes = await _fetchTimeout(base + '/tabs/' + tabId + '/snapshot?userId=fetchWebByCamofox')
                 snap = await snapRes.json().catch(() => null)
+
+                //位址檢查須先於字數: 走到內網而內容不足者, 重取或重試只會再連一次。
+                //server未回url者以請求網址判
+                let fail = await guard.next(isestr(snap?.url) ? snap.url : url)
+                if (fail) {
+                    return fail
+                }
+
                 chars = (snap && snap.totalChars) || 0
                 if (chars > SNAPSHOT_ENOUGH_CHARS) {
                     break
@@ -223,7 +236,7 @@ async function _runSession(base, url, cfg) {
 
     //從未取得任何回應且有請求錯誤: 屬傳輸層失敗而非內容為空
     if (snap === null && lastErr !== null) {
-        return { ok: false, reason: 'camofox-error', message: 'snapshot request failed: ' + errText(lastErr) }
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'snapshot request failed: ' + errText(lastErr) }
     }
 
     if (!snap || chars < cfg.snapshotMinChars || !isstr(snap.snapshot)) {
@@ -232,7 +245,7 @@ async function _runSession(base, url, cfg) {
 
     //snapshot回應本身即帶tab當前網址(camofox server之page.url()), 此前被丟棄。
     //四個抓取器皆須回報內容實際來源, 少一個就是又一次「三個做得到、一個沒有」的不對稱
-    return { ok: true, snapshot: snap.snapshot, snapshotChars: chars, finalUrl: isestr(snap.url) ? snap.url : undefined }
+    return { ok: true, snapshot: snap.snapshot, snapshotChars: chars, finalUrl: isestr(snap.url) ? dropUrlAuth(snap.url) : undefined }
 }
 
 
@@ -250,6 +263,8 @@ async function _runSession(base, url, cfg) {
  *
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} cfg 輸入設定物件
+ * @param {Object} [cfg.opt={}] 輸入呼叫端之設定物件，供位址檢查讀取(見addressGuard)，預設{}
+ * @param {Integer} [cfg.navTimeout=15000] 輸入起server前後查詢主機名之最長等待毫秒整數，預設15000
  * @param {String} cfg.camofoxServer 輸入Camofox server之server.js絕對路徑字串
  * @param {Integer} cfg.port 輸入server監聽埠號整數
  * @param {Integer} cfg.serverStartTimeoutMs 輸入等待server就緒最長毫秒整數
@@ -257,9 +272,16 @@ async function _runSession(base, url, cfg) {
  * @param {Integer} cfg.snapshotWaitMs 輸入snapshot重取間隔毫秒整數
  * @param {Integer} cfg.snapshotMinChars 輸入snapshot最低有效字數整數
  * @param {Boolean} [cfg.useShowLog=true] 輸入是否輸出snapshot重取訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳{ok:true,snapshot,snapshotChars}或{ok:false,reason,message}，本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳{ok:true,snapshot,snapshotChars,finalUrl}或{ok:false,reason,message}；因指向內網而擋下者另帶retryable為false與finalUrl，server於本機起不來者另帶launchCode，本函數不會reject
  */
 async function runCamofoxAttempt(url, cfg) {
+
+    //位址檢查: 起點於起server前查, 不通過即不起server
+    let guard = createBrowserAddressGuard(cfg.opt, REASON_CAMOFOX_ERROR, cfg.navTimeout)
+    let fail = await guard.begin(url)
+    if (fail) {
+        return fail
+    }
 
     let env = buildServerEnv(cfg.port)
     let base = buildBaseUrl(env, cfg.port)
@@ -288,15 +310,17 @@ async function runCamofoxAttempt(url, cfg) {
 
         if (!(await _waitReady(base, cfg.serverStartTimeoutMs, () => spawnError !== null))) {
             if (spawnError !== null) {
-                return { ok: false, reason: 'camofox-error', message: 'camofox server spawn failed: ' + errText(spawnError) }
+                return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'camofox server spawn failed: ' + errText(spawnError), launchCode: 'E_SPAWN' }
             }
-            return { ok: false, reason: 'camofox-error', message: 'camofox server failed to start within ' + (cfg.serverStartTimeoutMs / 1000) + 's' }
+            return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'camofox server failed to start within ' + (cfg.serverStartTimeoutMs / 1000) + 's', launchCode: 'E_START_TIMEOUT' }
         }
 
-        return await _runSession(base, url, cfg)
+        return await _runSession(base, url, cfg, guard)
     }
     catch (err) {
-        return { ok: false, reason: 'camofox-error', message: errText(err) }
+
+        //spawn之部分失敗(如Windows之UNKNOWN)為同步拋出而不經error事件, 此時尚未取得行程, 同屬server起不來
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: errText(err), ...(serverProc === null ? { launchCode: 'E_SPAWN' } : {}) }
     }
     finally {
 

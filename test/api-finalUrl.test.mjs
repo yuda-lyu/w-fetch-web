@@ -145,12 +145,9 @@ describe('內容之最終網址', function() {
 
     })
 
-    describe('推導而來之抓取須以最終網址複驗內網位址(SSRF第三層)', function() {
+    describe('推導而來之抓取轉址至內網即收攤', function() {
 
-        //第二層(extractRedirectTarget之目標檢核)只擋得住「提取出的目標本身是內網位址」。
-        //但被擋下的攻擊網址會改以原網址走一般流程, 而那些網址恰好命中JS_REDIRECT分流,
-        //於是被派到一條**專門跟著轉址走**的路徑上; curl階同理帶 -L。
-        //亦即第一、二層擋掉的目標, 可由「讓站方自己轉過去」重新達成
+        //readRedirectTarget只判得了「參數所帶之目標本身是內網位址」; 其後由站方轉到內網者由此處把關
         let mkInternalPair = async () => {
             let hits = []
             let si = await mkSrv((q, s) => {
@@ -199,7 +196,7 @@ describe('內容之最終網址', function() {
         it('呼叫端明確給定之網址不受此層影響', async function() {
 
             //本層只把關**套件自己推導出來**的網址。呼叫端要抓自己的內網服務是正當用法,
-            //一併擋掉會誤傷正常用途, 且那不是SSRF(沒有繞過任何人的防線)
+            //一併擋掉會誤傷正常用途
             let { WRAP } = await mkInternalPair()
             let t = await fetchWeb(WRAP, { method: 'curl', useShowLog: false, maxRetries: 0 })
             let r = [t.status, String(t.content || t.html || '').includes('INTERNAL-SECRET-TOKEN')]

@@ -1,6 +1,7 @@
 import assert from 'assert'
 import inspectHtml, { EMPTY_VISIBLE_MAX } from '../src/inspectHtml.mjs'
 import { SHADOW_VISIBLE_THRESHOLD } from '../src/extractPageContent.mjs'
+import { REDIRECT_WAIT_MS } from '../src/constants.mjs'
 import { htmlArticle, htmlChallenge } from './tools/serverForTest.mjs'
 
 
@@ -384,6 +385,92 @@ describe('判識器之比對順序(R23)', function() {
         ]
         let r = probes.map(([html]) => inspectHtml(html).message)
         let rr = probes.map(([, msg]) => msg)
+        assert.strict.deepEqual(r, rr)
+    })
+
+})
+
+
+//meta refresh之兩條判準: 瀏覽器會自行轉走者不論內容量皆為轉址; 正常文章頁亦有之寫法(noscript內、延遲較長)
+//只有頁面幾乎無正文時才是。註解內者不存在於頁面, 一律不計
+describe('meta refresh之強弱', function() {
+
+    let TEXT = 'word '.repeat(300)
+    let page = (head, text) => '<html><head><title>t</title>' + head + '</head><body><p>' + text + '</p></body></html>'
+
+    //同一段head分別置於有正文之文章頁與幾乎無正文之殼頁
+    let judge = (head) => [TEXT, 'Please wait'].map((v) => inspectHtml(page(head, v))).map((t) => (t.message === 'meta refresh redirect' ? t.type : t.message))
+    let forward = (content) => `<meta http-equiv="refresh" content="${content}">`
+    let backward = (content) => `<meta content="${content}" http-equiv="refresh">`
+
+    it('屬性順序不拘: 延遲10秒以內者皆為轉址, 超過者只在殼頁為轉址', function() {
+        let cases = [
+            ['0;url=/x', 'redirect', 'redirect'],
+            ['10;url=/x', 'redirect', 'redirect'],
+            [' 10 ; url=/x', 'redirect', 'redirect'],
+            ['0.5;url=/x', 'redirect', 'redirect'],
+            ['11;url=/x', 'ok', 'redirect'],
+            ['300;url=https://e.invalid/a', 'ok', 'redirect'],
+
+            //解不出延遲者以0計
+            [';url=/x', 'redirect', 'redirect'],
+            ['abc;url=/x', 'redirect', 'redirect'],
+
+            //無目標者為重新整理本頁, 不論延遲
+            ['300', 'ok', 'ok'],
+        ]
+        for (let mk of [forward, backward]) {
+            let r = cases.map(([content]) => [content, ...judge(mk(content))])
+            assert.strict.deepEqual(r, cases)
+        }
+    })
+
+    it('延遲之界線與等待轉址之上限為同一個值', function() {
+        let sec = REDIRECT_WAIT_MS / 1000
+        let r = [judge(forward(`${sec};url=/x`))[0], judge(forward(`${sec + 1};url=/x`))[0]]
+        assert.strict.deepEqual(r, ['redirect', 'ok'])
+    })
+
+    it('noscript內者: 文章頁通過, 殼頁為轉址; 正反屬性順序皆然', function() {
+        let r = [forward, backward].flatMap((mk) => [
+            judge('<noscript>' + mk('0;url=/nojs') + '</noscript>'),
+            judge('<NOSCRIPT class="a">' + mk('0;url=/nojs')),
+        ])
+        let rr = r.map(() => ['ok', 'redirect'])
+        assert.strict.deepEqual(r, rr)
+
+        //以script轉址並附noscript後備之小型殼頁, 位元組數不足而empty判識不作用, 仍須為轉址(其後之瀏覽器階據此等待)
+        let shell = '<html><head><title></title><script>location.replace("https://b.invalid/x")</script><noscript>' + forward('0;url=https://b.invalid/x') + '</noscript></head><body></body></html>'
+        assert.strict.equal(inspectHtml(shell).type, 'redirect')
+    })
+
+    it('註解與IE條件註解內者不計; 條件註解外者照計; script內者只在殼頁為轉址', function() {
+        let r = [forward, backward].flatMap((mk) => [
+            judge('<!-- ' + mk('0;url=/x') + ' -->'),
+            judge('<!--[if lt IE 9]>' + mk('0;url=/x') + '<![endif]-->'),
+            judge('<!--[if !IE]><!-->' + mk('0;url=/x') + '<!--<![endif]-->'),
+            judge('<script>var s = \'' + mk('0;url=/x') + '\'</script>'),
+        ])
+        let none = ['ok', 'ok']
+        let hit = ['redirect', 'redirect']
+        let shell = ['ok', 'redirect']
+        assert.strict.deepEqual(r, [none, none, hit, shell, none, none, hit, shell])
+
+        //以script寫出轉址標籤之小型殼頁(不論其內容有無以註解包住), 位元組數不足而empty判識不作用, 仍須為轉址
+        let s = `document.write('${forward('5;url=https://b.invalid/x')}')`
+        let tt = [s, '<!--\n' + s + '\n//-->'].map((v) => inspectHtml('<html><head><title></title><script>' + v + '</script></head><body></body></html>').type)
+        assert.strict.deepEqual(tt, ['redirect', 'redirect'])
+    })
+
+    it('多個並存時, 有一個會自行轉走即為轉址; 他屬性內之數字不當成延遲', function() {
+        let r = [
+            judge(forward('300;url=/a') + forward('0;url=/b')),
+            judge('<noscript>' + forward('0;url=/a') + '</noscript>' + forward('300;url=/b')),
+            judge('<meta data-content="300" http-equiv="refresh" content="0;url=/b">'),
+            judge('<meta http-equiv="refresh" content = "300;url=/b">'),
+            judge('<metadata http-equiv="refresh" content="0;url=/b">'),
+        ]
+        let rr = [['redirect', 'redirect'], ['ok', 'redirect'], ['redirect', 'redirect'], ['ok', 'redirect'], ['ok', 'ok']]
         assert.strict.deepEqual(r, rr)
     })
 

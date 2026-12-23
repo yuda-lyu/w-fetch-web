@@ -1,4 +1,5 @@
 import './tools/browserGuard.mjs'
+import { LOOKUP_PUBLIC as _lookup } from './tools/noDns.mjs'
 import assert from 'assert'
 import childProcess from 'child_process'
 import fs from 'fs'
@@ -465,10 +466,10 @@ describe('fetchWebByCamofox之接線(假server)', function() {
     it('useShowLog:false時重試退避與snapshot重取訊息皆不輸出', async function() {
         let out = await captureStderr(async () => {
             await withCamofoxFake({ failCreate: true }, async (fake) => {
-                await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { port: fake.port, maxRetries: 1, serverStartTimeoutMs: 10000, useShowLog: false })
+                await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: fake.port, maxRetries: 1, serverStartTimeoutMs: 10000, useShowLog: false })
             })
             await withCamofoxFake({ snapshots: [{ totalChars: 10, snapshot: '- paragraph: a' }] }, async (fake) => {
-                await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000, snapshotRetries: 1, snapshotWaitMs: 10, useShowLog: false })
+                await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000, snapshotRetries: 1, snapshotWaitMs: 10, useShowLog: false })
             })
         })
         let r = out.includes('[fetchWebByCamofox]')
@@ -480,7 +481,7 @@ describe('fetchWebByCamofox之接線(假server)', function() {
 
         //假server綁在預設埠; port:70000若原樣使用, 連線網址無效而回camofox-error
         await withCamofoxFake({ snapshots: [{ totalChars: 1200, snapshot: '- paragraph: ' + 'y'.repeat(300) }], port: 19377 }, async () => {
-            let t = await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { port: 70000, maxRetries: 0, serverStartTimeoutMs: 3000, useShowLog: false })
+            let t = await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: 70000, maxRetries: 0, serverStartTimeoutMs: 3000, useShowLog: false })
             let r = [t.status, t.reason]
             let rr = ['success', undefined]
             assert.strict.deepEqual(r, rr)

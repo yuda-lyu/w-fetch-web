@@ -14,6 +14,7 @@ import { spawn } from 'child_process'
 //  hang        GET /tabs收到後不回應(模擬server已監聽但卡住)
 //  createError POST /tabs回{error:<此字串>}
 //  snapshot    GET snapshot之回應物件
+//  snapshots   依序回傳之GET snapshot回應陣列(用盡沿用最後一個), 優先於snapshot
 //  host        指定監聽位址(未給則不指定, 涵蓋127.0.0.1與::1)
 //  hostFile    逐列寫入收到之請求所帶之Host標頭(即受測物連線所用之主機與埠), 供驗證連線位址
 //  envFile    啟動時把本行程所收到之環境變數寫入該檔{crash,port,bind}(未設者為null):
@@ -51,6 +52,9 @@ let send = (res, obj) => {
 }
 
 
+let nSnapshot = 0
+
+
 let server = http.createServer((req, res) => {
     let body = ''
     req.on('data', (d) => {
@@ -76,7 +80,10 @@ let server = http.createServer((req, res) => {
             return
         }
         if (req.method === 'GET' && pathname.endsWith('/snapshot')) {
-            send(res, mode.snapshot || { totalChars: 300, snapshot: '- paragraph: ' + 'x'.repeat(300) })
+            let list = mode.snapshots || []
+            let one = list[Math.min(nSnapshot, list.length - 1)]
+            nSnapshot += 1
+            send(res, one || mode.snapshot || { totalChars: 300, snapshot: '- paragraph: ' + 'x'.repeat(300) })
             return
         }
         send(res, { ok: true })

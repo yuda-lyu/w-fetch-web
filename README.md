@@ -22,11 +22,11 @@ A tool for fetch web.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WFetchWeb.fetchWeb | url, [opt], [opt.method], [opt.allowHeaded], [opt.parse], [opt.adapters], [opt.useDefaultAdapters], [opt.detectors], [opt.inspect], [opt._fetchers], [opt.useShowLog], [opt.maxRetries] | 抓取網頁文章內容，支援四種抓取方法自動階梯升級 |
-| WFetchWeb.fetchWebByCurl | url, [opt], [opt.timeoutMs], [opt.maxRetries], [opt.userAgent], [opt.referer], [opt.acceptLanguage], [opt.useShowLog] | 使用系統curl抓取網頁原始HTML |
+| WFetchWeb.fetchWeb | url, [opt], [opt.method], [opt.allowHeaded], [opt.parse], [opt.adapters], [opt.useDefaultAdapters], [opt.detectors], [opt.inspect], [opt._fetchers], [opt.useShowLog], [opt.maxRetries], [opt.headers] | 抓取網頁文章內容，支援四種抓取方法自動階梯升級 |
+| WFetchWeb.fetchWebByCurl | url, [opt], [opt.timeoutMs], [opt.maxRetries], [opt.userAgent], [opt.referer], [opt.acceptLanguage], [opt.headers], [opt.useShowLog] | 使用系統curl抓取網頁原始HTML |
 | WFetchWeb.fetchWebByPlaywrightHeadless | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.maxRetries], [opt.useShowLog] | 使用Playwright無頭Chrome抓取網頁原始HTML |
 | WFetchWeb.fetchWebByPlaywrightHead | url, [opt], [opt.navigationTimeoutMs], [opt.postNavigationWaitMs], [opt.waitForRedirect], [opt.skipVerificationClick], [opt.maxRetries], [opt.useShowLog] | 使用Playwright有頭Chrome抓取網頁原始HTML，含驗證checkbox自動點擊 |
-| WFetchWeb.fetchWebByCamofox | url, [opt], [opt.port], [opt.serverStartTimeoutMs], [opt.snapshotRetries], [opt.snapshotWaitMs], [opt.maxRetries], [opt.useShowLog] | 使用Camofox反偵測瀏覽器抓取網頁原始HTML，透過accessibility snapshot取得內容 |
+| WFetchWeb.fetchWebByCamofox | url, [opt], [opt.port], [opt.serverStartTimeoutMs], [opt.snapshotRetries], [opt.snapshotWaitMs], [opt.maxRetries], [opt.navigationTimeoutMs], [opt.useShowLog] | 使用Camofox反偵測瀏覽器抓取網頁原始HTML，透過accessibility snapshot取得內容 |
 
 <!-- wpt:api:end -->
 
@@ -43,16 +43,17 @@ Note:
 - `fetchWebByCamofox` spawns the `@askjo/camofox-browser` server as a child process, and needs the Camoufox binaries fetched by that package's postinstall.
 
 Browser launch (w-playwright):
-- 兩個Playwright抓取函數(含`fetchWeb`之`playwright`、`playwright-headed`兩法)一律經自有套件`w-playwright`啟動瀏覽器，本套件不直接依賴`playwright`／`playwright-core`。安裝本套件即經`w-playwright`帶入`playwright-core`精確`1.64.1`；使用端不需、也不應另裝`playwright`。
+- 兩個Playwright抓取函數(含`fetchWeb`之`playwright`、`playwright-headed`兩法)一律經自有套件`w-playwright`啟動瀏覽器，本套件不直接依賴`playwright`／`playwright-core`。安裝本套件即經`w-playwright`帶入`playwright-core`，版本由`w-playwright`決定；使用端不需、也不應另裝`playwright`。
 - 只用系統Chrome(`channel: 'chrome'`)，**須自行安裝Google Chrome**。不使用Playwright受管之瀏覽器，故不需`ensureChromium()`，也**不要用`npx playwright install`**(依賴樹中他版被提升時會下載到不同版本之瀏覽器)；離線環境只需安裝Google Chrome(`PLAYWRIGHT_BROWSERS_PATH`只影響受管瀏覽器，本套件用不到)。
 - **守門參數與原因**：Windows上Chromium 153起，每啟動一個瀏覽器根行程即以無效密碼替目前使用者呼叫一次`LogonUser`(錯誤密碼次數+1；常見之帳戶原則為10分鐘內10次即鎖住帳號)，而本套件每次嘗試各啟動一次瀏覽器(預設含重試至多6次)。`w-playwright`於每次啟動之命令列恰給一串`--disable-features`(Playwright預設清單＋`AutofillAiWalletPrivatePasses`＋呼叫端自給者)，用以停用該功能；不提供關閉之選項。已實測錯誤密碼次數增量為0之組合(瀏覽器版本、通道、無頭)與未驗證之範圍(含有頭)見`w-playwright`之README〈驗證狀態〉，未列者不視為已證。
-- **拒絕啟動之情形**(皆回`status:'error'`、`reason:'playwright-error'`，函數仍不reject；仍依`maxRetries`重試，拒絕條件持續期間重試無效)：環境變數`PWDEBUG`為inspector模式之值(含其npm別名，且`w-playwright`載入時之值亦算)、`SELENIUM_REMOTE_URL`有值(兩者會使守門失效)；依賴樹之`playwright-core`版本與`w-playwright`內附表不符；環境變數`W_PLAYWRIGHT_LOGON_GUARD`開啟，且目前使用者之錯誤密碼次數≥1、帳號已鎖或讀不到(非Windows、網域帳號等一律讀不到)。詳見`w-playwright`之README。
-- **行為變更**(改經`w-playwright`起)：啟動失敗之`message`改為`w-playwright`之固定詞彙(如`browser launch failed`、`unsupported environment: PWDEBUG`)，不再含Playwright之原錯誤(其內含完整命令列與設定檔路徑)。請以`reason`判斷失敗歸因，勿解析`message`；導航與取內容之失敗訊息不變。
+- **拒絕啟動之情形**(皆回`status:'error'`、`reason:'playwright-error'`，函數仍不reject；另帶`launchCode`，此類拒絕重試也不會成功，故只嘗試1次)：環境變數`PWDEBUG`為inspector模式之值(含其npm別名，且`w-playwright`載入時之值亦算)、`SELENIUM_REMOTE_URL`有值(兩者會使守門失效)；依賴樹之`playwright-core`版本與`w-playwright`內附表不符；環境變數`W_PLAYWRIGHT_LOGON_GUARD`開啟，且目前使用者之錯誤密碼次數≥1、帳號已鎖或讀不到(非Windows、網域帳號等一律讀不到)。詳見`w-playwright`之README。
+- **行為變更**(改經`w-playwright`起)：啟動失敗之`message`改為`w-playwright`之固定詞彙(如`browser launch failed`、`unsupported environment: PWDEBUG`)，不再含Playwright之原錯誤(其內含完整命令列與設定檔路徑)。請以`reason`與`launchCode`(見〈launchCode〉)判斷，勿解析`message`；導航與取內容之失敗訊息不變。
 
 Parsing (jsdom + Readability):
 - 解析(`parse:true`且未命中adapter之`parse`時)以`jsdom`建DOM、交`@mozilla/readability`取出`title`與`content`。安裝本套件即帶入`jsdom`(現為31.x)；Node.js版本須符合其`engines`(`^22.22.2 || ^24.15.0 || >=26`，與30.x相同)。
 - 解析只讀已抓回之HTML字串：**不執行頁面之script、不載入任何子資源**(樣式表、`@import`、圖片、iframe、object等)，故不會因解析而對外發出請求，也不會把解析錯誤(如無法解析之CSS)轉印到呼叫端之console。使用端不需、也不應為此另設`jsdom`選項。
 - **行為變更**(`jsdom` 30→31起)：判定「隱藏而不納入`content`」依元素之inline `style`(`display:none`、`visibility:hidden`)與`hidden`、`aria-hidden="true"`屬性。`jsdom` 31起inline style之屬性名不分大小寫，`style="DISPLAY:NONE"`現亦視為隱藏(30.x視為可見)，故少數使用此類寫法之頁面，其`content`會少一個被隱藏之區塊；回傳形狀、其餘結果不變。
+- **巢狀層數上限**：解析為同步執行，耗時隨元素之巢狀層數快速增加，故超過上限(建DOM後之實際層數256)之頁面不解析，回`parse-error`、`page nesting too deep`。命中adapter之`parse`者、`parse:false`者不受限。
 
 Concurrency:
 - `fetchWebByCamofox` binds a **fixed port** (default `19377`) and **must not run concurrently on the same port**. A second concurrent call fails to bind, then mistakes the first call's server for its own; whichever finishes first kills that server, and the other one fails with `camofox-error`. To run several at once, give each call a distinct `port`.
@@ -129,12 +130,13 @@ await test()
 | `useDefaultAdapters` | Boolean | `true` | 是否附加內建adapter清單。`false`時只用`adapters`所給者，可配合對外匯出之`defaultAdapters`陣列自行剔除或重排 |
 | `detectors` | Array | `[]` | 判識器陣列，用於補充內建判識器所不涵蓋之攔阻頁形態，形狀為`{type,message,test}`，使用端註冊者優先於內建 |
 | `maxRetries` | Integer | `5` | 各抓取方法失敗時之最大重試次數，含初始共執行`maxRetries+1`次 |
+| `headers` | Object | 無 | 自訂HTTP標頭，形狀為`{名稱: 值}`，**只作用於curl階**：`method:'auto'`升級後之瀏覽器各階不帶。與本套件預設之標頭同名（不分大小寫）者以此為準。只送往與起點同來源（協定、主機、埠皆同）之各跳，轉址離開該來源後即不再送；由轉址服務之參數提取出之網址、內建msn之內容API皆不帶。名稱限英數、連字號、底線且以英數起頭，值限非空之可列印ASCII；`Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`TE`、`Trailer`、`Upgrade`、`Expect`、`Accept-Encoding`不可指定。任一項不合，或兩名稱僅大小寫不同時，**整個選項視為未給**（`debug:true`時警告，不含名稱與值）。標頭不出現在curl之命令列與失敗訊息 |
 
 其餘設定會轉傳給實際執行抓取之函數，例如`timeoutMs`、`navigationTimeoutMs`、`postNavigationWaitMs`、`port`等。
 
 `opt`須為一般物件，只讀其自有屬性；非預期之值（含讀取即拋錯者）視為未給而採預設，整數類收十進位數字字串，`port`限1至65535。`opt.debug`為`true`時以固定詞彙警告被忽略之鍵（可給`opt.funLog`接收；此警告由`debug`控制，不受`useShowLog`影響）。
 
-失敗結果之`message`與過程訊息中，網址帳密（`scheme://帳密@`）與`password`、`token`、`secret`、`api_key`類鍵值以`***`遮罩；其他參數名（如`key=`、`sig=`）不遮，結果之`url`、`finalUrl`欄不改。adapter自報之`message`於結果保留原值。
+失敗結果之`message`與過程訊息中，網址帳密（`scheme://帳密@`）與`password`、`token`、`secret`、`api_key`類鍵值以`***`遮罩；其他參數名（如`key=`、`sig=`）不遮。結果之`url`欄為輸入原樣；`finalUrl`欄一律去除帳密，其餘部分不遮。adapter自報之`message`於結果保留原值。
 
 #### Attempts:
 `attempts`為各階嘗試之紀錄，`status`有四種（第四種只在`allowHeaded:false`時出現）：
@@ -142,16 +144,30 @@ await test()
 | status | 意義 | 欄位 |
 | --- | --- | --- |
 | `success` | 取得並解析成功 | `method`、`htmlLength`（**原始HTML長度**，與頂層`contentLength`之正文長度不同） |
-| `failed` | 抓取本身失敗 | `method`、`reason`、`message` |
-| `blocked` | 取得內容但被判識或解析拒絕，或推導網址於抓取後解析至內網 | `method`、`type`、`reason`、`message` |
+| `failed` | 抓取本身失敗 | `method`、`reason`、`message`；瀏覽器或Camofox server於本機起不來者另帶`launchCode` |
+| `blocked` | 取得內容但被判識或解析拒絕，或因走到內網而擋下（`reason`為`internal-address`，此後各階不再執行） | `method`、`type`、`reason`、`message` |
 | `skipped` | 該階因呼叫端禁止而**未執行**（`allowHeaded:false`之有頭階）；告知呼叫端「這裡本還有一階可升」 | `method`（`'playwright-headed'`）、`reason`（`'headed-not-allowed'`）、`message` |
 
 `skipped`之列出現在該階於階梯中原本之位置，且**只在階梯實際走到該位置時出現**：前一階已成功、或adapter階收攤而未續走者不會有此列。例如`allowHeaded:false`、curl與headless皆被判`captcha`而camofox成功時，`attempts`依序為`curl`（`blocked`）、`playwright-headless`（`blocked`）、`playwright-headed`（`skipped`）、`camofox`（`success`）。
 
 經adapter之`fetch`掛點者其`method`為`'adapter'`，且該筆紀錄另帶`adapterId`；成功結果與於adapter階收攤之失敗結果，頂層亦帶`adapterId`（落回後階梯耗盡者則無，最後決定者不是adapter）。
 
+#### launchCode:
+失敗結果有`launchCode`欄時，代表**本機之瀏覽器或Camofox server起不來**，與目標網址無關。無此欄不代表不是本機環境之問題：Camofox server起得來而其瀏覽器起不來者，於開分頁時才失敗，`reason`為`camofox-error`且`message`以`tab creation failed`起首，不帶`launchCode`；要分辨本機環境問題者須兩者並看。`attempts`該列與四個抓取函數之失敗結果皆帶；`fetchWeb`頂層只在最後一階為此類失敗時帶。
+
+| launchCode | 對應之`reason` | 意義 |
+| --- | --- | --- |
+| `E_`起頭之代碼（如`E_ENV`、`E_LAUNCH`） | `playwright-error` | 尚未取得瀏覽器即失敗，值為`w-playwright`之錯誤代碼，讀不到者為`E_LAUNCH`。`E_ENV`、`E_PW_VERSION`、`E_LOGON_GUARD`、`E_BROWSER_MISSING`、`E_ARG`只嘗試1次；其餘照`maxRetries`重試，未安裝Google Chrome者現為`E_LAUNCH`，屬後者 |
+| `E_NOT_INSTALLED` | `camofox-not-found` | 未安裝`@askjo/camofox-browser` |
+| `E_SPAWN` | `camofox-error` | Camofox server之行程起不來 |
+| `E_START_TIMEOUT` | `camofox-error` | Camofox server未於`serverStartTimeoutMs`內就緒 |
+
 #### url 與 finalUrl:
-結果之`url`是**本套件最後實際發出請求的網址**（含轉址參數提取後之目標）；內容若來自HTTP轉址或JS轉址之後的另一個網址，另帶`finalUrl`欄。一句話分辨：**`url`是我要了什麼，`finalUrl`是我拿到了什麼**。兩者相同時不輸出`finalUrl`，故呼叫端據「有沒有這個欄位」即知本次有無轉址。
+結果之`url`是**本套件最後實際發出請求的網址**（含轉址參數提取後之目標）；內容若來自HTTP轉址或JS轉址之後的另一個網址，另帶`finalUrl`欄。一句話分辨：**`url`是我要了什麼，`finalUrl`是我拿到了什麼**。`fetchWeb`於兩者相同時不輸出`finalUrl`，故**省略代表與`url`相同**，要取內容之實際來源者請一律寫`finalUrl || url`。`finalUrl`不含帳密，故`url`帶帳密者即使未轉址也會輸出`finalUrl`。
+
+失敗結果只在因走到內網而擋下（`reason:'internal-address'`）時可能帶`finalUrl`，值為該內網網址；省略代表該內網網址即為`url`（如轉址服務所帶之目標，其主機名之DNS指向內網）。認可該位址者以`finalUrl || url`再呼叫一次即可取得，但下列兩種情形之`url`不是該內網網址，位址只寫在`message`：
+- 轉址服務之參數所帶之目標，其字面即為內網：未發任何請求，`url`為轉址服務之原網址，請自其參數取出目標。
+- 內建msn之內容API走到內網：`url`為文章網址。
 
 兩者刻意分開：知識庫類呼叫端以`url`對回自己送出的網址、當主鍵，把它改成最終值會拿走那個能力；而不給`finalUrl`則使「內容其實來自別站」無從察覺。
 
@@ -166,12 +182,12 @@ await test()
 | `invalid-method` | `opt.method`不在支援清單內 | 否 |
 | `http-error` | HTTP狀態碼為4xx或5xx（curl與Playwright兩階皆檢核，camofox階取不到狀態碼） | 5xx與429會自動重試，4xx否 |
 | `empty-response` | HTTP回應本文過短（curl階） | 否 |
-| `curl-error` | curl執行失敗（連線失敗、逾時等） | 是（已自動重試） |
-| `playwright-error` | Playwright導航或取內容失敗 | 是（已自動重試） |
+| `curl-error` | curl執行失敗（連線失敗、逾時、查不到主機名等） | 是（已自動重試；轉址超過20次、轉址至http與https以外、網址長到無法作為命令列引數者不重試） |
+| `playwright-error` | Playwright啟動、導航或取內容失敗 | 是（已自動重試；確定性之啟動拒絕除外，見〈launchCode〉） |
 | `camofox-not-found` | 未安裝`@askjo/camofox-browser` | 否 |
-| `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗 | 是（已自動重試） |
+| `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗，或推導之網址查不到主機名 | 是（已自動重試） |
 | `camofox-empty` | Camofox取得之snapshot確實無足量內容 | 否 |
-| `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果（含回傳值之欄位讀取拋錯） | 否 |
+| `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果（含回傳值之欄位讀取拋錯），或頁面巢狀層數超過上限（`page nesting too deep`） | 否 |
 | `empty-content` | 解析出之正文未達最低字數 | 否 |
 | `adapter-error` | adapter之`match`拋錯，或adapter物件／`opt.adapters`陣列之欄位讀取拋錯（取值器、疊代器；`message`為固定詞彙如`invalid opt.adapters[0].match: must be a readable value`，不附取值器之錯誤文字）。顯性回報，不靜默改用預設解析器；發出請求前即回，`attempts`為空陣列 | 否，須修adapter |
 | `adapter-parse-failed` | adapter回`success:false`且未自報`reason` | 否 |
@@ -180,17 +196,43 @@ await test()
 | `adapter-fetch-skip` | adapter之`fetch`表明此網址不適用，改由階梯抓取 | — |
 | `adapter-fetch-miss` | adapter之`fetch`取得回應但形狀不合預期（非JSON、非物件或無正文），與`adapter-parse-miss`對稱 | 否 |
 | `fetcher-error` | 抓取器拋錯或回傳形狀不合契約（含回傳值之欄位讀取拋錯） | 否 |
-| `internal-address` | 套件自行推導之網址（轉址參數提取）於抓取後解析至內網或保留位址 | 否 |
+| `internal-address` | 套件自行推導之網址（轉址參數提取）指向內網或保留位址，或呼叫端給定之公開網址轉址至內網（規則見〈位址檢查〉） | 否；認可該位址者以`finalUrl \|\| url`直接呼叫，例外見〈url 與 finalUrl〉 |
 | `headed-not-allowed` | `allowHeaded:false`而略過Playwright有頭階；於`attempts`之`skipped`列，且在明給`method:'playwright-headed'`時同為頂層失敗歸因 | 否，改給`allowHeaded:true`或改用其他方法 |
 | `captcha` | 判識為CAPTCHA或反爬蟲攔阻頁 | 否，該站需更高階抓取方法 |
 | `verify` | 判識為驗證頁 | 否 |
 | `redirect` | 判識為轉址包裝頁 | 否 |
-| `empty` | 判識為空內容，或解析未取得足量正文；推導網址複驗至內網之紀錄亦以此為`type`（其`reason`為`internal-address`） | 否 |
+| `empty` | 判識為空內容，或解析未取得足量正文；因走到內網而擋下之紀錄亦以此為`type`（其`reason`為`internal-address`） | 否 |
 | `unknown` | 無上游歸因可用之退路值 | — |
 
 後四者即`attempts`中`blocked`紀錄之`type`，判識所致者其`reason`與`type`同值。
 
 使用端adapter可於`parse`回傳自訂之`reason`，該值會原樣保留至頂層與`attempts`，不受上表限制。
+
+#### 位址檢查:
+規則只有一條：**起點由呼叫端給定且本身在內網者不設限；其餘一律不得走到內網**。四個抓取函數（含單獨呼叫者）皆適用，走到內網者回`reason:'internal-address'`，不重試，`fetchWeb`亦不再升級。
+
+| 起點 | 處置 |
+| --- | --- |
+| 呼叫端給定，網址為內網位址，或主機名之DNS結果全為內網 | 照常抓取，其後之轉址不設限 |
+| 呼叫端給定，其餘 | 照常抓取；其後轉到內網（字面或DNS任一為內網）即擋 |
+| 轉址服務之參數所帶之目標（如linkedin、youtube之轉址網址） | 目標之字面為內網者直接失敗，不發任何請求；DNS結果有任一內網位址，或其後轉到內網者亦擋 |
+
+- 「內網」含：迴路、私有、鏈路本機、共用、測試、群播與其他保留網段（IPv4、IPv6，含內嵌IPv4之IPv6寫法）、單段主機名，以及`.localhost`、`.local`、`.internal`、`.localdomain`、`.intranet`、`.private`、`.corp`、`.home`、`.lan`、`.home.arpa`後綴。
+- 例外：主機名之**DNS結果**落在`198.18.0.0/15`（含其IPv4對映之IPv6寫法）者不算內網，因為透明代理之fake-ip模式以該網段回答所有主機名，視為內網會使該環境下之轉址一律被擋。網址直接寫該網段之位址者仍算內網。
+- curl階由本套件逐跳處理轉址，每一跳先查主機名再連線，並只連往已檢查之位址；轉址至多20次，只跟隨http與https，`timeoutMs`為含全部轉址之總時限。
+- 代理：curl階照環境變數（`http_proxy`、`https_proxy`、`all_proxy`、`no_proxy`）使用代理。設了代理仍先於本機查主機名，查得到者照上表判定；查不到時只判網址字面，名稱交由代理解析，且該次一律經代理而不看`no_proxy`。以`.curlrc`設定代理者，本套件無從得知，請改用環境變數。
+- 主機名於本機查不到時：curl階無適用之代理者回`curl-error`、`could not resolve host`；瀏覽器各階（Playwright、Camofox）對推導之網址同樣失敗，對呼叫端給定之網址放行（系統代理環境下本機可能查不到外部名稱）。
+- 查詢**逾時**不等於查無此名：curl階對呼叫端給定之網址不因此失敗，改由curl自行查詢（不釘住位址），其後之轉址照公開起點設限；轉址所到與推導之網址逾時者仍為失敗。轉到同一主機名而此時才查得在內網者，該次以`curl-error`、`start host was resolved too late to be checked`失敗並重試，重試時重新判定起點。
+- 查不到仍會續行者（curl階有適用之代理，或網址由呼叫端給定），等待查詢至多3秒，且同一次嘗試內同一主機名不再重查；其餘照`timeoutMs`、`navigationTimeoutMs`等待。
+
+#### 已知限制:
+- 位址檢查：瀏覽器各階只能於導航前檢查起點、導航後檢查最終網址；途中經過之轉址與頁面內之子資源請求不檢查。
+- 位址檢查：本機查不到名稱而經代理抓取，或查詢逾時而由curl自行查詢時，只能判字面。
+- 位址檢查：主機名之DNS結果同時含內網與公開位址者視為公開起點，curl階照常抓取；其後有轉址（含轉到同一主機）者，於curl階亦擋下。瀏覽器各階於導航後之檢查即擋下，不論有無轉址。
+- 同一行程大量並行抓取時，名稱查詢共用Node之執行緒池，名額占滿者須排隊而可能逾時；可於啟動行程前以環境變數`UV_THREADPOOL_SIZE`調高。
+- 解析後之巢狀超過256層者不解析，回`parse-error`、`page nesting too deep`。版面並不複雜而含大量未關閉之行內標籤（如以`<i/>`書寫之圖示、漏寫`</span>`）者，因解析時層層相套而可能超過。須取得者以`parse:false`取原始`html`，或註冊adapter之`parse`。
+- curl階之網址（含轉址目標）以命令列引數傳遞：Windows上約逾3.2萬字元者起不了curl，回`curl-error`（`spawn ENAMETOOLONG`）且不重試。
+- 相依之Playwright為1.65.0～1.66.0時，Camofox階無法使用；1.66.1起上游已移除不相容之欄位（未實測）。
 
 #### Adapters:
 adapter用於覆寫特定站台之取得、判識與解析方式，形狀為`{id, match, fetch, parse, inspect, fallback}`。
@@ -300,7 +342,7 @@ let r = await fetchWeb(url, {
 
 `'skip'`獨立於`fallback`，是因為`match`只看得到網址，而「我的來源有沒有這一篇」常常要查了才知道——那不是失敗，是「我不該被算進來」。契約錯誤不落回則與`match`拋錯同構：呼叫端的程式碼壞了，靜默改用爬蟲會讓他永遠不知道。
 
-**`fallback`管的是整個adapter階，不只`fetch`**（只對具`fetch`掛點的adapter有意義：沒有`fetch`就沒有adapter階，只有`parse`的adapter其解析失敗恆續走階梯）。受它管的失敗出口有三個：`fetch`回傳失敗、`fetch`成功但被判識擋下、`fetch`成功但解析未取得足量正文。`fallback:false`時三者皆收攤，`reason`即該出口之歸因（判識型別、`empty-content`、`parse-error`或你在`parse`自報的值），頂層另帶`adapterId`；未宣告時三者皆落回階梯。另有第四個出口——套件自行推導之網址於抓取後解析至內網——不分階一律收攤，不受`fallback`拘束。宣告`fallback:false`說的是「對這個站台，爬蟲拿不到」，這句話不因失敗發生在哪一段而改變。
+**`fallback`管的是整個adapter階，不只`fetch`**（只對具`fetch`掛點的adapter有意義：沒有`fetch`就沒有adapter階，只有`parse`的adapter其解析失敗恆續走階梯）。受它管的失敗出口有三個：`fetch`回傳失敗、`fetch`成功但被判識擋下、`fetch`成功但解析未取得足量正文。`fallback:false`時三者皆收攤，`reason`即該出口之歸因（判識型別、`empty-content`、`parse-error`或你在`parse`自報的值），頂層另帶`adapterId`；未宣告時三者皆落回階梯。另有第四個出口——因走到內網而擋下（見〈位址檢查〉）——不分階一律收攤，不受`fallback`拘束；呼叫端給定之網址，adapter之`fetch`所報之`finalUrl`不在此限（走到哪裡由你的程式決定）。宣告`fallback:false`說的是「對這個站台，爬蟲拿不到」，這句話不因失敗發生在哪一段而改變。
 
 去留依**出口**判斷，不依`reason`字串：你在`fetch`或`parse`自報的`reason`不會改變去留。只有`adapter-fetch-error`與`adapter-fetch-skip`是保留名，在`fetch`出口自報它們即得其登記語意（前者恆收攤、後者恆續走）。
 
@@ -397,6 +439,31 @@ srv.close()
 
 ## Breaking changes
 
+### 晚於1.0.102
+
+| 項目 | 原本 | 現在 | 安裝方須配合 |
+|---|---|---|---|
+| 轉址服務網址所帶之目標為內網 | 改以原網址走一般流程 | `internal-address`，`attempts`為空陣列，不發任何請求 | 認可該目標者，自行取出目標網址直接呼叫 |
+| 呼叫端給定之公開網址轉到內網 | 照常取回內容 | `internal-address`，帶`finalUrl` | 認可該位址者，以`finalUrl`再呼叫一次；或直接以內網網址為起點 |
+| 轉址服務所帶之目標，其主機名之DNS指向內網 | 照常抓取 | `internal-address`；`url`即為該目標，`finalUrl`與其相同時省略 | 認可該目標者，以`finalUrl \|\| url`再呼叫一次 |
+| 推導之抓取轉到內網而回4xx、5xx | `http-error`，續走其餘各階 | `internal-address`，不續走 | 無 |
+| 判為內網之範圍 | 主要之IPv4、IPv6私有網段與`.localhost`、`.local`、`.internal`、`.localdomain` | 增加保留、測試、群播網段、內嵌IPv4之各種IPv6寫法、尾端帶點之主機名，與`.intranet`、`.private`、`.corp`、`.home`、`.lan`、`.home.arpa`（清單與`198.18.0.0/15`之例外見〈位址檢查〉） | 無 |
+| curl階之轉址 | curl自行跟隨，至多50次，協定不限 | 本套件逐跳處理，至多20次，只跟隨http、https；其餘回`curl-error`且不重試 | 無 |
+| curl階之代理 | 環境變數與`.curlrc`皆可 | 只認環境變數；以`.curlrc`設定者，主機名於本機查不到時即失敗 | 改用`http_proxy`、`https_proxy`或`all_proxy` |
+| curl階之網址 | 原字串交給curl：方括號、大括號被展開成多個網址，含空白或非ASCII者失敗 | 以`new URL()`正規化後發一個請求；有轉址時`finalUrl`為正規化網址，無轉址時為輸入原樣，故`fetchWeb`不再只因正規化（如補上結尾斜線）而輸出`finalUrl` | 以`finalUrl`取正規化網址者改為自行正規化`url` |
+| `finalUrl`之帳密 | 網址帶帳密者，依curl版本可能含帳密 | 一律去除；`url`帶帳密者即使未轉址亦輸出`finalUrl` | 需要帳密者自`url`取得；以有無`finalUrl`判斷轉址者，帶帳密之網址改為自行比對 |
+| curl階失敗結果之`httpCode` | 本次未收到最終回應者，帶先前嘗試之狀態碼 | 帶最近一次收到之狀態碼，含轉址之3xx；從未收到者才沒有 | 無 |
+| 標題（內建格隆匯、Bloomberg） | 自最後一個連字號截斷（`US-China …`得`US`）；帶屬性之`<title>`得空字串；實體不還原 | 有兩側空白之連字號（`標題 - 站名`）者自最後一個截斷；沒有者只在結尾為`-站名`（連字號後可有空白）時剝除。實體還原，連續空白收成一格 | 以標題為鍵者，同一篇之標題可能與先前不同 |
+| 判識用之標題（含自訂判識器收到之`title`、`titleLower`） | 帶屬性之`<title>`視為沒有標題；實體不還原，空白照留；註解、`<script>`、`<svg>`內之`<title>`亦取 | 帶屬性者照取；實體還原，連續空白收成一格；略過註解、`<script>`、`<style>`、`<svg>`內者 | 標題帶屬性或以實體書寫之攔阻頁現判為`captcha`；自訂判識器改以還原後之文字比對 |
+| 內建格隆匯之內文 | 具名實體成為空白，數字實體留原文 | 還原為原字元 | 無 |
+| 判識器之`visible` | 具名實體成為空白，數字實體照原文計字；未關閉之`<script>`、`<style>`其內容計入；`<body>`內為空者改計整份文件之文字 | 還原為原字元後計字；未關閉者視為直到結尾，不計入；`<body>`內為空者為空字串；零寬空白、軟連字號等不佔版面之字元不計 | 以`visible`比對者改以原字元比對，其中不含格式字元 |
+| meta refresh之判識 | `content`在`http-equiv`之前者不認得；其餘一律判為`redirect`，含註解內、`<noscript>`內者與數分鐘才重新整理一次者 | 屬性順序不拘；註解內者不計；`<noscript>`內、`<script>`字串內者與延遲超過10秒者，只在頁面幾乎無正文時才判為`redirect` | 有正文而帶後三種寫法之文章頁，由`redirect`變為通過；要視為轉址者以`detectors`註冊 |
+| 巢狀極深之頁面 | 解析並長時間占住行程 | `parse-error`、`page nesting too deep` | 須取得者以`parse:false`取原始`html`，或註冊adapter之`parse` |
+| 確定性之瀏覽器啟動拒絕（如`PWDEBUG`） | 照`maxRetries`重試 | 只嘗試1次，帶`launchCode` | 以`message`字樣判斷啟動問題者改讀`launchCode`；Camofox之`tab creation failed`仍須看`message`（見〈launchCode〉） |
+| 隱藏之判定（`jsdom` 31起） | `style="DISPLAY:NONE"`視為可見 | 屬性名不分大小寫，視為隱藏，不納入`content` | 無 |
+
+### 晚於1.0.81
+
 1.0.81之後（需`wsemi`^1.9.102）。以下為呼叫端可觀察之改變與需配合事項：
 
 | 項目 | 原本 | 現在 | 安裝方須配合 |
@@ -409,7 +476,7 @@ srv.close()
 | Camofox之清理與就緒等待 | Windows `taskkill`未隱藏視窗；Linux／macOS對行程群組送`SIGTERM`；就緒探測卡住時最多多等15秒；`node`起不來時呼叫端行程崩潰 | 經`wsemi`之`execProcessKillPid`（Windows隱藏視窗；Linux／macOS依父子關係逐一`SIGKILL`）；到`serverStartTimeoutMs`即回；起不來時回`camofox-error` | 依賴server收`SIGTERM`自行收尾者需知悉；Linux／macOS上server先行結束而遺留之子行程不在清理範圍 |
 | `opt.method`為原型鍵名（`'constructor'`等） | 函數reject | 回`invalid-method` | 無 |
 | 判識器`message`函數拋錯 | 函數reject | 仍依`test`之判定擋下，`message`為`'detector <id> matched'` | 無 |
-| 合成之`html`（camofox、Shadow DOM穿透、msn重組） | 引號、撇號、重音符原樣（msn另轉雙引號） | 轉為`&quot;`、`&apos;`、`&grave;`；解析出之`title`、`content`不變 | 以原文字面比對`html`或`visible`之自訂判識器（如`you're`；`visible`中該符號成為空白）改比對實體或解析後文字 |
+| 合成之`html`（camofox、Shadow DOM穿透、msn重組） | 引號、撇號、重音符原樣（msn另轉雙引號） | 轉為`&quot;`、`&apos;`、`&grave;`；解析出之`title`、`content`不變 | 以原文字面比對`html`之自訂判識器（如`you're`）改比對實體；`visible`已還原實體，照原文字面比對即可 |
 | `fetchedAt`（`fetchWeb`） | 系統時鐘年份超過9999時完整輸出 | 年份超出0000至9999時為`''`（`wsemi`之`now2str`行為） | 無（正常時鐘不受影響） |
 | 內建格隆匯解析之反轉義 | 字面之反斜線加`n`被解成反斜線加換行 | 依單次掃描反轉義 | 無 |
 | Camofox當機回報 | 隨`@askjo/camofox-browser`預設開啟 | 本套件起server時傳`CAMOFOX_CRASH_REPORT_ENABLED=false`；僅呼叫端行程之同名環境變數經`wsemi`之`cbol`判為`true`時才開啟 | 要保留當機回報（含自架之`CAMOFOX_CRASH_REPORT_URL`）者，於呼叫端行程設`CAMOFOX_CRASH_REPORT_ENABLED=true` |

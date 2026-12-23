@@ -167,10 +167,15 @@ describe('runFetchSafely: 回傳值之欄位讀成一般物件(讀取契約)', f
         assert.strict.deepEqual(r, rr)
     })
 
-    it('失敗: 只含status、reason、method、message四欄', async function() {
-        let t = await run(async () => ({ status: 'error', reason: 'rs', method: 'curl', message: 'ms', html: HTML, httpCode: 500 }))
-        let r = t
-        let rr = { status: 'error', reason: 'rs', method: 'curl', message: 'ms' }
+    it('失敗: 只含status、reason、method、message、finalUrl、launchCode六欄', async function() {
+        let r = [
+            await run(async () => ({ status: 'error', reason: 'rs', method: 'curl', message: 'ms', html: HTML, httpCode: 500 })),
+            await run(async () => ({ status: 'error', reason: 'rs', method: 'curl', message: 'ms', finalUrl: 'https://probe.invalid/b', launchCode: 'E_ENV', extra: 'x' })),
+        ]
+        let rr = [
+            { status: 'error', reason: 'rs', method: 'curl', message: 'ms', finalUrl: undefined, launchCode: undefined },
+            { status: 'error', reason: 'rs', method: 'curl', message: 'ms', finalUrl: 'https://probe.invalid/b', launchCode: 'E_ENV' },
+        ]
         assert.strict.deepEqual(r, rr)
     })
 
@@ -184,7 +189,7 @@ describe('runFetchSafely: 回傳值之欄位讀成一般物件(讀取契約)', f
         })
     }
 
-    for (let key of ['reason', 'method', 'message']) {
+    for (let key of ['reason', 'method', 'message', 'finalUrl', 'launchCode']) {
         it(`失敗路徑之${key}取值器拋錯: 轉為unreadable result之失敗`, async function() {
             let o = throwingGetter({ status: 'error', reason: 'rs', method: 'curl', message: 'ms' }, key)
             let t = await run(async () => o)
@@ -341,14 +346,14 @@ describe('adapt: 抓取結果投影為內部結構', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('失敗: success為false, 未給reason時為unknown, method與message帶出', function() {
+    it('失敗: success為false, 未給reason時為unknown, method、message、finalUrl、launchCode帶出', function() {
         let r = [
-            adapt({ status: 'error', reason: 'rs', method: 'curl', message: 'ms', extra: 'x' }),
+            adapt({ status: 'error', reason: 'rs', method: 'curl', message: 'ms', finalUrl: 'https://probe.invalid/b', launchCode: 'E_ENV', extra: 'x' }),
             adapt({ status: 'error', method: 'curl', message: 'ms' }),
         ]
         let rr = [
-            { success: false, method: 'curl', reason: 'rs', message: 'ms' },
-            { success: false, method: 'curl', reason: 'unknown', message: 'ms' },
+            { success: false, method: 'curl', reason: 'rs', message: 'ms', finalUrl: 'https://probe.invalid/b', launchCode: 'E_ENV' },
+            { success: false, method: 'curl', reason: 'unknown', message: 'ms', finalUrl: undefined, launchCode: undefined },
         ]
         assert.strict.deepEqual(r, rr)
     })

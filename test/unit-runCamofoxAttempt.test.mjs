@@ -1,3 +1,4 @@
+import { LOOKUP_PUBLIC as _lookup } from './tools/noDns.mjs'
 import assert from 'assert'
 import { killProcessTree } from '../src/runCamofoxAttempt.mjs'
 import fetchWebByCamofox from '../src/fetchWebByCamofox.mjs'
@@ -79,6 +80,7 @@ describe('單次嘗試之資源釋放時序', function() {
         let t = null
         try {
             t = await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', {
+                _lookup,
                 port: fake.port,
                 maxRetries: 1,
                 serverStartTimeoutMs: 8000,

@@ -199,6 +199,32 @@ function getOptFun(opt, key, def) {
 
 
 /**
+ * 由設定物件取須以專屬規則檢核之選項，不合時採預設值
+ *
+ * 供值域不只是型別之選項使用（如opt.headers），規則由該選項之擁有模組給；檢核函數拋錯視為不合
+ *
+ * @param {Object} opt 輸入設定物件
+ * @param {String} key 輸入鍵名字串
+ * @param {*} def 輸入預設值
+ * @param {Function} check 輸入檢核函數，簽章為(value)，回傳true為合格
+ * @param {String} desc 輸入警告用之合格值說明字串，固定詞彙，不得含傳入之值
+ * @param {String} defDesc 輸入警告用之預設值說明字串
+ * @returns {*} 回傳選項值
+ * @example
+ *
+ * import { getOptChecked } from './src/getOpt.mjs'
+ *
+ * let isEven = (v) => v % 2 === 0
+ * console.log(getOptChecked({ n: 4 }, 'n', 0, isEven, 'an even number', '0'), getOptChecked({ n: 3 }, 'n', 0, isEven, 'an even number', '0'))
+ * // => 4 0
+ *
+ */
+function getOptChecked(opt, key, def, check, desc, defDesc) {
+    return _rd(opt)(key, def, check, desc, defDesc)
+}
+
+
+/**
  * 取得轉傳用之設定物件複本並覆寫指定鍵
  *
  * 取代直接展開{...opt}: 展開會執行取值器, 任一拋錯即使公開函數reject。讀取口徑同其餘取值函數：
@@ -258,5 +284,6 @@ export {
     getOptArr,
     getOptObj,
     getOptFun,
+    getOptChecked,
     copyOpt
 }

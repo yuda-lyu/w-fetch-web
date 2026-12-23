@@ -35,7 +35,7 @@ import errText from './errText.mjs'
 //      於字串串接處拋TypeError而使fetchWeb reject
 //為何不足: 與adapterContract同型——檢查之值不等於使用之值，且每個使用處都得自帶錯誤邊界
 //現在: 於錯誤邊界內把回傳值讀成一般物件(依status只讀該分支用得到之欄位：成功讀html、method、snapshot、
-//      contentKind、finalUrl、httpCode；skip只讀status；其餘讀reason、method、message)，再交checkFetched檢核；
+//      contentKind、finalUrl、httpCode；skip只讀status；其餘讀reason、method、message、finalUrl、launchCode)，再交checkFetched檢核；
 //      讀取拋錯回報為失敗(message為固定詞彙，不附取值器之錯誤文字)；失敗之message非字串且非undefined、null者，
 //      數字與Symbol轉為字串，其餘改為固定詞彙，故下游一律拿到字串或undefined
 //安裝方須配合: 以非字串message傳資料者改用reason；回傳值之欄位須能安全讀取
@@ -83,7 +83,7 @@ function checkFetched(r, reason, pre) {
 //把抓取器之回傳值讀成一般物件, 依status只讀該分支用得到之欄位(各欄只讀一次)
 //成功: html、method、snapshot、contentKind、finalUrl、httpCode(httpCode供parse掛點之meta使用)
 //skip: 只有status(adapter之fetch回'skip'者, 由runPlan改寫為固定結果)
-//其餘: reason、method、message
+//其餘: reason、method、message、finalUrl(因走到內網而擋下者)、launchCode(瀏覽器或server於本機起不來者)
 function _readFetched(r) {
     let status = r.status
     if (status === 'success') {
@@ -100,7 +100,7 @@ function _readFetched(r) {
     if (status === 'skip') {
         return { status }
     }
-    return { status, reason: r.reason, method: r.method, message: r.message }
+    return { status, reason: r.reason, method: r.method, message: r.message, finalUrl: r.finalUrl, launchCode: r.launchCode }
 }
 
 

@@ -311,8 +311,10 @@ describe('browserGuard之接線盤點', function() {
     })
 
     it('自行起行程(匯入child_process)之測試檔, 匯入封閉集含browserGuard', function() {
+        //兩支守門為攔截而匯入child_process, 本身不起行程
+        let guards = ['test/tools/browserGuard.mjs', 'test/tools/noDns.mjs']
         let usesCp = (f) => closureOf(f)
-            .filter((p) => p.startsWith('test/') && p !== 'test/tools/browserGuard.mjs')
+            .filter((p) => p.startsWith('test/') && !guards.includes(p))
             .some((p) => importsOf(fs.readFileSync(p, 'utf8')).some((s) => /^(node:)?child_process$/.test(s)))
         let users = tests().filter(usesCp)
         let r = users.filter((f) => !closureOf(f).includes('test/tools/browserGuard.mjs'))
@@ -327,7 +329,7 @@ describe('browserGuard之接線盤點', function() {
         let seam = hit(/\bsetBrowserTypeForTest\s*\(/)
         let launch = hit(/\blaunchChromium(Persistent)?\s*\(/)
         let direct = [...files, ...listMjs('src')].filter((f) => importsOf(fs.readFileSync(f, 'utf8')).some((s) => /^(playwright|playwright-core|puppeteer|puppeteer-core)(\/|$)/.test(s)))
-        assert.strict.deepEqual(seam, ['test/tools/noBrowser.mjs', 'test/tools/sharedChrome.mjs', 'test/unit-playwrightWiring.test.mjs'])
+        assert.strict.deepEqual(seam, ['test/tools/noBrowser.mjs', 'test/tools/sharedChrome.mjs', 'test/unit-addressGuard.test.mjs', 'test/unit-browserAddress.test.mjs', 'test/unit-playwrightWiring.test.mjs'])
         assert.strict.deepEqual(launch, [])
         assert.strict.deepEqual(direct, [])
     })

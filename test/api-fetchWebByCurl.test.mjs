@@ -1,3 +1,4 @@
+import './tools/noDns.mjs'
 import assert from 'assert'
 import includes from 'lodash-es/includes.js'
 import fetchWebByCurl from '../src/fetchWebByCurl.mjs'

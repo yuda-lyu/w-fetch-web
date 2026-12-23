@@ -1,3 +1,4 @@
+import './tools/noDns.mjs'
 import assert from 'assert'
 import fetchWeb from '../src/fetchWeb.mjs'
 import useServer from './tools/useServer.mjs'

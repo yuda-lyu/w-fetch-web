@@ -1,3 +1,4 @@
+import './tools/noDns.mjs'
 import assert from 'assert'
 import { JSDOM } from 'jsdom'
 import snapshotToHtml from '../src/snapshotToHtml.mjs'
@@ -41,7 +42,7 @@ describe('合成HTML之符號轉義', function() {
     it('轉義後之撇號於可見字數估算仍計一字(不膨脹)', function() {
         let html = snapshotToHtml(`- paragraph: you're we're they're`, '')
         let r = estimateVisibleText(html)
-        let rr = 'you re we re they re'
+        let rr = `you're we're they're`
         assert.strict.deepEqual(r, rr)
     })
 
@@ -64,7 +65,7 @@ describe('合成HTML之符號轉義', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('原始文件之可見字數估算不受影響(實體仍計為空白)', function() {
+    it('原始文件之實體還原為原字元後計字', function() {
         let seen = []
         let test = (c) => {
             seen.push(c.visible)
@@ -72,7 +73,7 @@ describe('合成HTML之符號轉義', function() {
         }
         inspectHtml('<html><body><p>a&quot;b</p></body></html>', { detectors: [{ type: 'captcha', message: 'x', test }] })
         let r = seen[0]
-        let rr = 'a b'
+        let rr = 'a"b'
         assert.strict.deepEqual(r, rr)
     })
 

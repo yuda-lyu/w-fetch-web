@@ -7,12 +7,12 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.93（2026-12-13 核實；`package-lock.json` 根之 `version` 為 1.0.92，落後一版，本輪未動） |
-| `wsemi` | `^1.9.112`（已安裝 1.9.112）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
-| 瀏覽器啟動 | 一律經 `w-playwright`（帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
-| `jsdom` | 31.0.0（宣告 `^31.0.0`；2026-11-14 由 30.1.3 升級，帳本四有逐項差異與判讀）。傳遞相依：`parse5` 8.1.0、新增 `bcp-47`／`bcp-47-match`／`parse5-parser-stream`(8.1.0) |
+| `package.json` 版本 | 1.0.102（2026-12-24 核實；`package-lock.json` 相同）；本檔標「晚於 1.0.102」者為其後之改動 |
+| `wsemi` | `^1.9.125`（已安裝 1.9.125）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
+| 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.17`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
+| `jsdom` | `^31.3.0`（已安裝 31.3.0；30→31 之逐項差異與判讀見帳本四）。傳遞相依 `parse5` 8.1.1 |
 | `@mozilla/readability` | 0.6.0 |
-| Node.js 需求 | 隨 `jsdom` 之 `engines`：`^22.22.2 \|\| ^24.15.0 \|\| >=26`（與 30.1.3 相同） |
+| Node.js 需求 | 隨 `jsdom` 之 `engines`：`^22.22.2 \|\| ^24.15.0 \|\| >=26` |
 
 ## 日期與時間字串（`src/fetchedAt.mjs`，帳本 R-DATE-WSEMI）
 
@@ -33,9 +33,9 @@
 | 入口「不 reject」 | 網址非字串以 `cstr`；`method` 只認自有鍵；判識器 `message` 拋錯保留命中判定；Camofox `spawn` 失敗回 `camofox-error` |
 | 診斷與對外訊息 | 含憑證之路徑遮罩（`src/errText.mjs`＋`maskDiagText`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
 | Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
-| 其他改用 wsemi | `pmRetry`（`withRetry`）、`htmlEncode` `onlySymbols`（`src/escHtml.mjs`，合成內容判識前以 `unescQuotes` 還原引號）、`j2o`、`cint`、`randomRange`／`randomIntRange`、`iseobj` |
+| 其他改用 wsemi | `pmRetry`（`withRetry`）、`htmlEncode` `onlySymbols`（`src/escHtml.mjs`）、`htmlDecode`（`src/htmlToText.mjs`、`getHtmlTitleText.mjs`）、`j2o`、`cint`、`randomRange`／`randomIntRange`、`iseobj` |
 | 測試 | `unit-optContract`、`unit-diagMask`、`unit-escapeContract`、`api-camofoxAttempt`（假 server 腳本 `test/tools/camofoxScriptServer.mjs`）、`unit-playwrightWiring`（假瀏覽器段）、`unit-runCamofoxAttempt`、`unit-withRetry`、`unit-getOpt` |
-| 已知缺口（未修，待裁示） | ①（已於 2026-12-13 修，見下節）；②adapter 自報之 `message` 於結果不遮（只在印出時遮）；③百分比編碼之查詢參數名、`key=`／`sig=` 等不遮；④（已於 2026-12-13 修，見下節）；⑤Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
+| 已知缺口（未修，待裁示） | ①adapter 自報之 `message` 於結果不遮（只在印出時遮）；②百分比編碼之查詢參數名、`key=`／`sig=` 等不遮；③Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
 
 ## 掛點讀取契約與 camofox server 環境（2026-12-13，排程第 910 項；帳本 R-HOOK-READ、R-CAMOFOX-ENV）
 
@@ -47,7 +47,6 @@
 | camofox server 環境 | 本套件起 server 時當機回報預設關（`CAMOFOX_CRASH_REPORT_ENABLED=false`；呼叫端行程之同名變數經 wsemi `cbol` 判為 `true` 才傳 `true`）；綁定位址預設 `127.0.0.1`（呼叫端已設 `CAMOFOX_BIND_HOST` 者以該值傳）；連線主機隨綁定位址（`buildBaseUrl`：預設連 `127.0.0.1`、萬用位址連 `localhost`、IPv6 字面加方括號、其餘連該位址）；不改寫呼叫端 `process.env` |
 | 測試 | `unit-hookNoReject`（54 案）、`unit-adapterContract`（60）／`unit-detectorContract`（56）／`unit-findAdapter`（41）／`unit-fetchContract`（35，契約模組）、`unit-hookReadOwner`（19 案，結構守門）、`api-camofoxAttempt`（23 案，假 server 子行程回報實收環境）；工具 `test/tools/hostile.mjs`（取值器替身）；手寫變異 M1–M20（M9c 為備援，單獨移除存活，成對移除 M9e 即紅）；機械變異（mutcheck）src 八檔 369 項殺 360、餘 8 等價與 1 同步懸置，`runCamofoxAttempt.mjs` 43 項全殺 |
 | 範圍外（已知未修） | `getOptArr` 把「整個已撤銷之 Proxy 作為 `opt.adapters`／`opt.detectors`」視為未給（R-OPT-READ 之既有語意）；`isValidAdapter`／`isValidDetector`／`normalizeDetector` 保留為對外 API，下游不再呼叫 |
-| 未發布 | 本輪未提交、未發布、未改 `version`／相依；`dist` 於發布時重產 |
 
 ## 禁止升級至有頭階（`opt.allowHeaded`，帳本 R-ALLOW-HEADED；2026-12-09，排程第 1049 項、Gitea #324）
 
@@ -59,7 +58,6 @@
 | 失敗歸因值域 | 25（新增 `headed-not-allowed`）；`attempts` 之 `status` 值域 4（新增 `skipped`，只在 `allowHeaded:false` 時出現） |
 | 不涵蓋 | Camofox 階（server 以無頭啟動）；直接呼叫之 `fetchWebByPlaywrightHead`（明確要求有頭，不經計畫） |
 | 測試 | `test/unit-allowHeaded.test.mjs`（`buildPlan` 5 路徑 × 2 值之計畫鍵序列與略過資料、純資料、`fetchWeb` 以 `_fetchers` 替身驗有頭階呼叫次數／`attempts`／camofox 照常／`true` 與未給行為不變、矛盾組合、adapter 組合、非布林、過程訊息）；不啟動瀏覽器、不連網 |
-| 未發布 | 本輪未提交、未發布、未改 `version`；`dist` 於發布時重產 |
 
 ## Readability 解析路徑（`src/parseArticle.mjs`）
 
@@ -67,9 +65,25 @@
 |---|---|
 | jsdom 使用站點 | 全專案一處：`parseArticle.mjs` 之 `new JSDOM(html, { url, virtualConsole })`；未設 `runScripts`／`resources` → 不執行 script、不載子資源、不發請求（帳本 R-JSDOM-QUIET） |
 | 對呼叫端 console | 靜音（`new VirtualConsole()`）：jsdom 31 起畸形 CSS 會對預設 console 印「Could not parse CSS stylesheet」，已隔絕 |
-| 對外結果之已知差異（相對 jsdom 30.x） | `style="DISPLAY:NONE"` 等屬性名大寫之 inline style 現判為隱藏（與瀏覽器一致），README 已載明 |
+| 對外結果之已知差異（相對 jsdom 30.x） | `style="DISPLAY:NONE"` 等屬性名大寫之 inline style 判為隱藏（與瀏覽器一致），README〈Breaking changes〉已載明 |
 | 測試 | `test/unit-parseArticle.test.mjs` 46 案（不對外取資源、script 不執行、inline style 隱藏判定 18 列、不寫 console、錯誤邊界與輸入形態 15 列、title、站點接線 2 案）；另有多檔經 `parseArticle` 走到 Readability 路徑 |
-| 已知缺口（未修） | `parseArticle` 對深層巢狀頁面無守門：Readability 耗時超線性（800 層約 1.5 秒、1600 層約 14.6 秒、3000 層逾 3 分鐘不返回，同步佔滿事件迴圈），與 jsdom 版本無關；**待裁示**（`sgud/feedback/feedback.md` 第 5 列） |
+| 巢狀上限（晚於 1.0.102） | 建 DOM 前估算超過 1000 層、或建 DOM 後量得超過 256 層者回 `parse-error`、`page nesting too deep`（`src/nestingDepth.mjs`；帳本 R-LINEAR-SCAN；測試 `unit-nestingDepth`）；adapter 之 `parse` 不受限 |
+
+## 位址檢查、標題與文字、失敗歸因（2026-12-24，晚於 1.0.102；帳本 R-ADDR-GUARD、R-TITLE-TEXT、R-LINEAR-SCAN）
+
+| 項目 | 現況 |
+|---|---|
+| 位址檢查 | 起點由呼叫端給定且本身在內網者不設限，其餘不得走到內網（`src/addressGuard.mjs`；網段與後綴在 `src/isInternalHost.mjs`）。curl 階逐跳查 DNS、釘住、至多 20 跳，收到轉址即結束該次請求而不讀其內容；瀏覽器各階查起點與最終網址。擋下者 `internal-address`，不重試、不升級；`finalUrl` 與 `url` 相同時頂層省略 |
+| 名稱查不到 | 呼叫端給定之起點查詢逾時者，curl 階由 curl 自行查詢（不釘住、其後設限）；明確查無此名者失敗。查不到仍會續行者至多等 3 秒，單次嘗試內同一主機名不重查；查得者一律重查 |
+| `198.18.0.0/15` | 由 DNS 查得者不算內網（透明代理之 fake-ip）；網址直接寫者仍算 |
+| `finalUrl` | 一律不含帳密（`src/dropUrlAuth.mjs`）；curl 階無轉址者為輸入原樣 |
+| 已知限制 | 瀏覽器各階不檢查途中轉址與子資源；經代理而本機查不到名稱者、起點查詢逾時者只判字面；DNS 混有內網與公開位址者，curl 階於無轉址時通過、有轉址時擋下，瀏覽器各階一律擋下；大量並行時之名稱查詢受 `UV_THREADPOOL_SIZE` 限制；相依之 Playwright 為 1.65.0～1.66.0 時 Camofox 階無法使用（帳本三） |
+| 標題與文字 | 標題只經 `getHtmlTitleText`、剝站名只經 `extractHtmlTitle`、片段轉純文字只經 `htmlToText`、去除註解與 script、style 只經 `dropNonText`；可見字數不計格式字元；對整份內容之比對皆為線性，逐站量測於 `unit-linearScan` |
+| meta refresh | 不在 `<noscript>` 內且延遲不超過 10 秒者判為 `redirect`；其餘只在幾乎無正文時判；註解內者不計。內建判識器 19 條 |
+| 失敗歸因與選項 | `launchCode`（本機起不了瀏覽器或 server；Camofox server 起得來而其瀏覽器起不來者無此欄，`message` 以 `tab creation failed` 起首）；curl 階收過狀態碼之失敗結果一律帶 `httpCode`；確定性之啟動拒絕只嘗試 1 次（`isFatalLaunchCode`）；`opt.headers`（只及於 curl 階，只送往與起點同來源之各跳） |
+| 測試守門 | `test/tools/noDns.mjs`：測試不得查真實 DNS、不得連往本機以外；接線盤點於 `unit-dnsGuard` |
+| 測試 | `unit-dropUrlAuth`、`unit-isInternalHost`、`unit-addressGuard`、`unit-browserAddress`、`api-camofoxAddress`、`api-curlRedirect`、`unit-internalAddress`、`unit-customHeaders`、`unit-dnsGuard`、`unit-navigateWithRedirectWait`、`unit-estimateVisibleText`、`unit-inspectHtml`、`unit-htmlTitle`、`unit-linearScan`、`unit-nestingDepth` |
+| 待辦 | w-playwright 提供「啟動拒絕可否重試」之判斷函數後，刪除自寫之代碼清單（回饋第 26 列）；wsemi 收「字面是否為內網」後改用（回饋第 28 列） |
 
 ## 需瀏覽器之測試（帳本 R-TEST-BROWSER）
 
@@ -83,9 +97,15 @@
 
 ## 最近一次驗證
 
-- 2026-12-13（排程第 910 項，掛點讀取契約與 camofox server 環境）：全套（`test/*.test.mjs`，經測試鎖，載入網路守門預載）並行與循序各一次，皆 **936 tests／934 passing／2 pending／0 failing**（修前同法 910／908／2／0，差 26＝本輪新增案；pending 名單同前：camofox 環境相依 2 案）。把最終版 7 個新增或改動之測試檔放到 HEAD 之 `src`：288 案中 117 綠（掃描器自測、保持行為者）、171 紅（47 為新匯出不存在、115 斷言失敗、9 為例外）、0 逾時。機械變異（mutcheck）：八個 `src` 檔 369 項殺 360、8 項存活皆為等價（各附可重跑之自訂變異，其中 2 項附哨兵計數 0 次）、1 項同步懸置（`readDetectors` 迴圈條件反向）；`runCamofoxAttempt.mjs` 43/43 全殺。守門：0 次違規；瀏覽器只起 Playwright 受管之 headless shell（5 次，皆連回送位址之錯誤案）；連線只到 `127.0.0.1`／`localhost`／`::1`／`127.0.0.2`，無任何外連；既有夾具刻意起真 camofox `server.js` 而以假 server 佔同位址同埠使其 `EADDRINUSE` 退出（16 次，守門記錄、未拒絕；其內無瀏覽器 spawn，僅 yt-dlp 探測 3 次未安裝而失敗），涵蓋限制見經驗十四。外審 2 位（Go 方案 DeepSeek V4.1 Flash）共 13 條，屬實或部分屬實 11、誤報 2；其 #7（連線主機與綁定位址不一致）已修（`buildBaseUrl`）。未提交、未發布、未改 `version`／相依。
-- 2026-12-09（排程第 1049 項，`opt.allowHeaded`）：全套（`mocha --parallel test/*.test.mjs`，經測試鎖）**715 passing／2 pending／0 failing**（前次 670＋新檔 45）；pending 名單與前次相同（camofox 環境相依 2 案）。新檔 `unit-allowHeaded` 45 案：修改前之 `src`（HEAD）上 19 passing／26 failing，修改後連跑 10 次皆過；`allowHeaded` 未給或 `true` 時對修改前版本之 936 次組合對拍 0 差異（工具以 5 種變異驗過）；變異檢查（64 變異體）殺 62、存活 2 為等價（`pick` 之 `redirect` 預設值、`getOptBool` 預設值，各有成對移除證據，自訂變異 6/6 殺）。瀏覽器 0 次啟動（測試皆經替身與 `noBrowser`）、不連網。經兩位外審（共 22 條，屬實 6、部分屬實 13、誤報 3）後，改動為測試案名與覆蓋、文件主句（adapter 先行之例外寫入主句）與 README 之 log 文字說明，外審後 `src` 無變動。未提交、未發布、未改 `version`。
-- 2026-12-05（排程第 896 項；`wsemi` 1.9.102）：`npm test`（經測試鎖，另掛離線守門預載）**670 passing／2 pending／0 failing**；pending 同前（camofox 環境相依 2 案）。終版連跑 5 次（含 `npm pack` 解開之目錄 1 次）皆同，新增與改動之 5 個測試檔連跑 20 次皆過；守門 0 筆非本機連線。瀏覽器只起 headless shell 與測試替身。本輪未建置 `dist`（以暫存建置冒煙），未提交、未發布。
+- 2026-12-24（晚於 1.0.102，審查後之修正；node v26.15.1）：單跑受影響之 50 個測試檔，合計 **974 passing／9 pending／0 failing**；pending 皆為須起 camofox server 者（該次以 `CI=true` 略過 7 案，另 2 案同前）。curl 相關之 3 檔以 curl 8.18.0、8.23.0 各跑一次皆過。49 項逐項改回皆使對應之案轉紅。
+  **待辦：修正後尚未跑全套**；未跑者 16 檔：需瀏覽器之 5 檔、`api-fetchWebByCamofoxFlow`，與未受影響之 10 檔。
+- 2026-12-24（同上，審查前；`wsemi` 1.9.125、`jsdom` 31.3.0）：全套（`mocha --parallel test/*.test.mjs`，經測試鎖）**1136 passing／2 pending／0 failing**；pending 同前（camofox 環境相依 2 案）。紅案皆於修前之 `src` 上轉紅。
+  打包與 JSDoc 各試產一次於暫存夾，無錯誤；`dist/`、`docs/` 未更新。
+  **待辦：改動行之機械變異尚未跑完**（帳本 R-ADDR-GUARD、R-TITLE-TEXT、R-LINEAR-SCAN 所涉各檔），1,461 個中跑了 478 個；已跑部分之存活者皆已補案或列為等價，補案尚未重跑證實。全套之後另加位址向量 12 列與可見文字 7 列（只動測試檔），下次跑全套時一併驗證。
+
+- 2026-12-13（排程第 910 項，掛點讀取契約與 camofox server 環境）：全套（`test/*.test.mjs`，經測試鎖，載入網路守門預載）並行與循序各一次，皆 **936 tests／934 passing／2 pending／0 failing**（修前同法 910／908／2／0，差 26＝本輪新增案；pending 名單同前：camofox 環境相依 2 案）。把最終版 7 個新增或改動之測試檔放到 HEAD 之 `src`：288 案中 117 綠（掃描器自測、保持行為者）、171 紅（47 為新匯出不存在、115 斷言失敗、9 為例外）、0 逾時。機械變異（mutcheck）：八個 `src` 檔 369 項殺 360、8 項存活皆為等價（各附可重跑之自訂變異，其中 2 項附哨兵計數 0 次）、1 項同步懸置（`readDetectors` 迴圈條件反向）；`runCamofoxAttempt.mjs` 43/43 全殺。守門：0 次違規；瀏覽器只起 Playwright 受管之 headless shell（5 次，皆連回送位址之錯誤案）；連線只到 `127.0.0.1`／`localhost`／`::1`／`127.0.0.2`，無任何外連；既有夾具刻意起真 camofox `server.js` 而以假 server 佔同位址同埠使其 `EADDRINUSE` 退出（16 次，守門記錄、未拒絕；其內無瀏覽器 spawn，僅 yt-dlp 探測 3 次未安裝而失敗），涵蓋限制見經驗十四。外審 2 位（Go 方案 DeepSeek V4.1 Flash）共 13 條，屬實或部分屬實 11、誤報 2；其 #7（連線主機與綁定位址不一致）已修（`buildBaseUrl`）。
+- 2026-12-09（排程第 1049 項，`opt.allowHeaded`）：全套（`mocha --parallel test/*.test.mjs`，經測試鎖）**715 passing／2 pending／0 failing**（前次 670＋新檔 45）；pending 名單與前次相同（camofox 環境相依 2 案）。新檔 `unit-allowHeaded` 45 案：修改前之 `src`（HEAD）上 19 passing／26 failing，修改後連跑 10 次皆過；`allowHeaded` 未給或 `true` 時對修改前版本之 936 次組合對拍 0 差異（工具以 5 種變異驗過）；變異檢查（64 變異體）殺 62、存活 2 為等價（`pick` 之 `redirect` 預設值、`getOptBool` 預設值，各有成對移除證據，自訂變異 6/6 殺）。瀏覽器 0 次啟動（測試皆經替身與 `noBrowser`）、不連網。經兩位外審（共 22 條，屬實 6、部分屬實 13、誤報 3）後，改動為測試案名與覆蓋、文件主句（adapter 先行之例外寫入主句）與 README 之 log 文字說明，外審後 `src` 無變動。
+- 2026-12-05（排程第 896 項；`wsemi` 1.9.102）：`npm test`（經測試鎖，另掛離線守門預載）**670 passing／2 pending／0 failing**；pending 同前（camofox 環境相依 2 案）。終版連跑 5 次（含 `npm pack` 解開之目錄 1 次）皆同，新增與改動之 5 個測試檔連跑 20 次皆過；守門 0 筆非本機連線。瀏覽器只起 headless shell 與測試替身。本輪未建置 `dist`（以暫存建置冒煙）。
 - 2026-12-04：`npm test`（不加任何預載擋法，經測試鎖）**604 passing／2 pending／0 failing**；pending 為 camofox 環境相依 2 案。瀏覽器行程只起 headless shell，安裝版 0 次，跑前跑後 Windows 錯誤密碼次數皆 0。
 - 2026-11-14：`WFETCHWEB_SKIP_HEADED=1 npm test`（經測試鎖）**570 passing／11 pending／0 failing**（修前同法 524／11／0，差 46＝`unit-parseArticle` 新增案；pending 名單修前修後逐項相同）。有頭檔 `api-fetchWebByPlaywrightHeadFlow` 依規範略過，**該檔未跑**。跑前、跑後讀 Windows 錯誤密碼次數皆 0。
 - 排程第 846 項之成果已提交（`c5a5bc2`）。

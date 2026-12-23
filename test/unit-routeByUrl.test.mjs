@@ -1,25 +1,21 @@
 import assert from 'assert'
-import { requiresHeaded, requiresCamofox, requiresJsRedirect, requiresHeadless, extractRedirectTarget } from '../src/routeByUrl.mjs'
+import { requiresHeaded, requiresCamofox, requiresJsRedirect, requiresHeadless, readRedirectTarget } from '../src/routeByUrl.mjs'
 
 
-//網域分流與轉址提取之契約。
-//
-//本檔先前無專屬測試, 分流行為只由 unit-escalation 之端對端案例間接覆蓋,
-//而「哪些網址不該命中」一格都沒有——SSRF 即由此而來
+//網域分流與轉址目標讀取之契約
 
 
-//SSRF 防護分兩層, 兩層各有自己的一組測試。
-//
-//此前只有第一層(網域錨定), 而它只擋掉整類威脅的一個變體——「攻擊者自有網域模仿 pattern」。
-//主變體不需要攻擊者自有網域: 直接用**真正的**轉址服務網址帶任意目標即可, 它完整符合錨定。
-//實測(以本機端點代替內網位址)該端點確實收到請求, 內容原樣回到呼叫端。
-//
-//修一個輸入而非一類——同型錯誤, 且發生在一個已被標記為「已修」的安全缺陷上
-describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
+//目標可用、指向內網時之期望回傳; 網址以new URL()正規化
+let target = (v) => ({ type: 'target', url: new URL(v).href })
+let internal = (v) => ({ type: 'internal', url: new URL(v).href })
 
-    let viaLinkedin = (target) => extractRedirectTarget('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(target))
 
-    it('指向迴環位址之目標不得提取', function() {
+//防護分兩層(網域錨定、目標位址判別), 兩層各有自己的一組測試
+describe('轉址目標之位址判別(第二層)', function() {
+
+    let viaLinkedin = (v) => readRedirectTarget('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(v))
+
+    it('指向迴環位址之目標回internal', function() {
         let attacks = [
             'http://127.0.0.1/admin',
             'http://127.0.0.1:8080/admin',
@@ -31,24 +27,22 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
             'http://0.0.0.0/x',
         ]
         let r = attacks.map(viaLinkedin)
-        let rr = attacks.map(() => null)
+        let rr = attacks.map(internal)
         assert.strict.deepEqual(r, rr)
     })
 
-    it('指向雲端metadata與link-local之目標不得提取', function() {
-
-        //169.254.169.254 為AWS/GCP/Azure之metadata端點, 取得後可換出臨時憑證
+    it('指向雲端metadata與link-local之目標回internal', function() {
         let attacks = [
             'http://169.254.169.254/latest/meta-data/',
             'http://169.254.169.254/computeMetadata/v1/',
             'http://169.254.1.1/x',
         ]
         let r = attacks.map(viaLinkedin)
-        let rr = attacks.map(() => null)
+        let rr = attacks.map(internal)
         assert.strict.deepEqual(r, rr)
     })
 
-    it('指向私有網段之目標不得提取', function() {
+    it('指向私有網段之目標回internal', function() {
         let attacks = [
             'http://10.0.0.5/x',
             'http://10.255.255.254/x',
@@ -58,7 +52,7 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
             'http://100.64.0.1/x',
         ]
         let r = attacks.map(viaLinkedin)
-        let rr = attacks.map(() => null)
+        let rr = attacks.map(internal)
         assert.strict.deepEqual(r, rr)
     })
 
@@ -74,11 +68,11 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
             'https://8.8.8.8/x',
         ]
         let r = ok.map(viaLinkedin)
-        let rr = [...ok]
+        let rr = ok.map(target)
         assert.strict.deepEqual(r, rr)
     })
 
-    it('單標籤主機名與內網後綴不得提取', function() {
+    it('單標籤主機名與內網後綴回internal', function() {
 
         //http://intranet/ 一類無法是公開站台, 於推導路徑一律視為內網
         let attacks = [
@@ -88,7 +82,7 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
             'http://db.internal/x',
         ]
         let r = attacks.map(viaLinkedin)
-        let rr = attacks.map(() => null)
+        let rr = attacks.map(internal)
         assert.strict.deepEqual(r, rr)
     })
 
@@ -103,18 +97,18 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
 
         //對稱性: 只修linkedin那條而漏掉youtube, 即為「修一個不比對兄弟」
         let r = [
-            extractRedirectTarget('https://www.youtube.com/redirect?q=' + encodeURIComponent('http://169.254.169.254/')),
-            extractRedirectTarget('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent('http://169.254.169.254/')),
+            readRedirectTarget('https://www.youtube.com/redirect?q=' + encodeURIComponent('http://169.254.169.254/')),
+            readRedirectTarget('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent('http://169.254.169.254/')),
         ]
-        let rr = [null, null]
+        let rr = [internal('http://169.254.169.254/'), internal('http://169.254.169.254/')]
         assert.strict.deepEqual(r, rr)
     })
 
     it('呼叫端直接給定之內網網址不受本層影響', function() {
 
         //本層只把關**套件自己推導出來**的網址。呼叫端要抓自己的內網服務是正當用法,
-        //把它一併擋掉會誤傷正常用途, 且那不是SSRF(沒有繞過任何人的防線)
-        let r = extractRedirectTarget('http://127.0.0.1:8080/admin')
+        //把它一併擋掉會誤傷正常用途
+        let r = readRedirectTarget('http://127.0.0.1:8080/admin')
         let rr = null
         assert.strict.deepEqual(r, rr)
     })
@@ -122,18 +116,17 @@ describe('轉址提取之目標位址檢核(SSRF第二層)', function() {
 })
 
 
-describe('轉址提取之網域錨定(SSRF第一層)', function() {
+describe('轉址目標讀取之網域錨定(第一層)', function() {
 
     it('目標網址出現在路徑中時不得命中', function() {
 
-        //未錨定時「youtube.com/redirect」出現在路徑任一處即命中, 使攻擊者可控制提取結果。
-        //實測可指向雲端metadata端點(169.254.169.254)與內網服務, 且fetchWeb會實際發出請求
+        //未錨定時「youtube.com/redirect」出現在路徑任一處即命中
         let attacks = [
             'https://attacker.example/p/youtube.com/redirect?q=http://169.254.169.254/latest/meta-data/',
             'https://evil.test/linkedin.com/redir/redirect?url=http://127.0.0.1:8080/admin',
             'https://evil.test/?next=youtube.com/redirect&q=http://127.0.0.1/',
         ]
-        let r = attacks.map((v) => extractRedirectTarget(v))
+        let r = attacks.map((v) => readRedirectTarget(v))
         let rr = attacks.map(() => null)
         assert.strict.deepEqual(r, rr)
     })
@@ -146,7 +139,7 @@ describe('轉址提取之網域錨定(SSRF第一層)', function() {
             'http://x.youtube.com.attacker.io/redirect?q=http://10.0.0.1/',
             'https://notlinkedin.com/redir/redirect?url=http://127.0.0.1/',
         ]
-        let r = attacks.map((v) => extractRedirectTarget(v))
+        let r = attacks.map((v) => readRedirectTarget(v))
         let rr = attacks.map(() => null)
         assert.strict.deepEqual(r, rr)
     })
@@ -157,11 +150,11 @@ describe('轉址提取之網域錨定(SSRF第一層)', function() {
         //兩種寬度而無理由。子網域寬度之取捨原則見routeByUrl檔頭
         let sub = 'https://tw.linkedin.com/redir/redirect?url=https%3A%2F%2Fa.com%2Fb'
         let r = [
-            extractRedirectTarget(sub),
+            readRedirectTarget(sub),
             requiresJsRedirect('https://tw.linkedin.com/redir/redirect?url=x'),
             requiresJsRedirect('https://tw.linkedin.com/feed/update/x'),
         ]
-        let rr = ['https://a.com/b', true, true]
+        let rr = [target('https://a.com/b'), true, true]
         assert.strict.deepEqual(r, rr)
     })
 
@@ -193,21 +186,21 @@ describe('轉址提取之網域錨定(SSRF第一層)', function() {
 
     it('正當之轉址服務網址仍能提取, 含子網域與無www者', function() {
         let r = [
-            extractRedirectTarget('https://www.youtube.com/redirect?q=https://example.com/'),
-            extractRedirectTarget('https://youtube.com/redirect?q=https://example.com/'),
-            extractRedirectTarget('http://m.youtube.com/redirect?q=https://example.com/'),
-            extractRedirectTarget('https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fa.com%2Fb'),
+            readRedirectTarget('https://www.youtube.com/redirect?q=https://example.com/'),
+            readRedirectTarget('https://youtube.com/redirect?q=https://example.com/'),
+            readRedirectTarget('http://m.youtube.com/redirect?q=https://example.com/'),
+            readRedirectTarget('https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fa.com%2Fb'),
         ]
-        let rr = ['https://example.com/', 'https://example.com/', 'https://example.com/', 'https://a.com/b']
+        let rr = ['https://example.com/', 'https://example.com/', 'https://example.com/', 'https://a.com/b'].map(target)
         assert.strict.deepEqual(r, rr)
     })
 
     it('無目標參數或非轉址服務時回null', function() {
         let r = [
-            extractRedirectTarget('https://www.youtube.com/redirect'),
-            extractRedirectTarget('https://www.youtube.com/watch?v=abc'),
-            extractRedirectTarget('https://example.com/'),
-            extractRedirectTarget('abc'),
+            readRedirectTarget('https://www.youtube.com/redirect'),
+            readRedirectTarget('https://www.youtube.com/watch?v=abc'),
+            readRedirectTarget('https://example.com/'),
+            readRedirectTarget('abc'),
         ]
         let rr = [null, null, null, null]
         assert.strict.deepEqual(r, rr)
@@ -216,8 +209,8 @@ describe('轉址提取之網域錨定(SSRF第一層)', function() {
     it('非法百分比序列不使函數拋錯', function() {
 
         //searchParams.get已解碼一次, 再解一次是為處理雙重編碼; 值為'%'時decodeURIComponent會拋URIError
-        let r = extractRedirectTarget('https://www.youtube.com/redirect?q=%25')
-        let rr = '%'
+        let r = readRedirectTarget('https://www.youtube.com/redirect?q=%25')
+        let rr = { type: 'target', url: '%' }
         assert.strict.deepEqual(r, rr)
     })
 

@@ -9,7 +9,7 @@ import { fetchedAtLocal } from './fetchedAt.mjs'
  * 由本函數轉換以隔離兩者
  *
  * @param {Object} r 輸入抓取函數之結果物件
- * @returns {Object} 回傳內部結構物件，成功時為{success:true,html,method,snapshot,contentKind,finalUrl,httpCode}，失敗時為{success:false,method,reason,message}
+ * @returns {Object} 回傳內部結構物件，成功時為{success:true,html,method,snapshot,contentKind,finalUrl,httpCode}，失敗時為{success:false,method,reason,message,finalUrl,launchCode}
  * @example
  *
  * import { adapt } from './src/finalizeResult.mjs'
@@ -27,7 +27,8 @@ function adapt(r) {
         //與README所述(meta含httpCode)不符
         return { success: true, html: r.html, method: r.method, snapshot: r.snapshot, contentKind: r.contentKind, finalUrl: r.finalUrl, httpCode: r.httpCode }
     }
-    return { success: false, method: r.method, reason: r.reason || 'unknown', message: r.message }
+    //失敗時之兩欄同樣須列入白名單: finalUrl為因走到內網而擋下之網址, launchCode為瀏覽器或server於本機起不來之代碼
+    return { success: false, method: r.method, reason: r.reason || 'unknown', message: r.message, finalUrl: r.finalUrl, launchCode: r.launchCode }
 }
 
 
@@ -35,7 +36,7 @@ function adapt(r) {
  * 由抓取失敗之內部結構彙整為一筆attempt
  *
  * @param {Object} r 輸入內部結構之失敗結果物件
- * @returns {Object} 回傳{status:'failed',reason,message}物件
+ * @returns {Object} 回傳{status:'failed',reason,message}物件，瀏覽器或server於本機起不來者另帶launchCode
  * @example
  *
  * import { summarizeFail } from './src/finalizeResult.mjs'
@@ -45,7 +46,11 @@ function adapt(r) {
  *
  */
 function summarizeFail(r) {
-    return { status: 'failed', reason: r.reason, message: r.message }
+    let rec = { status: 'failed', reason: r.reason, message: r.message }
+    if (isestr(r.launchCode)) {
+        rec.launchCode = r.launchCode
+    }
+    return rec
 }
 
 
@@ -53,7 +58,8 @@ function summarizeFail(r) {
  * 彙整fetchWeb之最終回傳結果
  *
  * 成功且已解析時輸出title與content，成功但未解析時輸出html；
- * 失敗時輸出message，並於有失敗歸因時附上reason；內容經adapter之fetch掛點取得、或於該階收攤時，另帶adapterId
+ * 失敗時輸出message，並於有失敗歸因時附上reason；因走到內網而擋下者另帶finalUrl(與url相同時不輸出)，
+ * 最後一階為瀏覽器或server於本機起不來者另帶launchCode；內容經adapter之fetch掛點取得、或於該階收攤時，另帶adapterId
  *
  * @param {String} url 輸入網址字串
  * @param {Object} result 輸入內部結構之結果物件
@@ -115,6 +121,16 @@ function finalize(url, result, attempts) {
     }
     if (isestr(result.reason)) {
         out.reason = result.reason
+    }
+
+    //因走到內網而擋下者帶該網址: 呼叫端認可時可直接以它再呼叫一次
+    if (isestr(result.finalUrl) && result.finalUrl !== url) {
+        out.finalUrl = result.finalUrl
+    }
+
+    //有此欄即為本機之瀏覽器或server起不來, 與目標網址無關; 無此類問題者不輸出該鍵
+    if (isestr(result.launchCode)) {
+        out.launchCode = result.launchCode
     }
 
     //於adapter階收攤者另帶adapterId, 與成功結果對稱。fetchWeb之JSDoc此前即宣稱「紀錄與頂層皆另帶」,

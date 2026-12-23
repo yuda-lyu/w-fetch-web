@@ -5,6 +5,10 @@ import { meetsMinContent } from './adapterContract.mjs'
 import extractHtmlTitle from './extractHtmlTitle.mjs'
 
 
+//標題尾端之站名
+let SITE_NAMES = ['Bloomberg']
+
+
 /**
  * 解析Bloomberg之文章內文
  *
@@ -27,12 +31,15 @@ import extractHtmlTitle from './extractHtmlTitle.mjs'
 //Bloomberg, 由__NEXT_DATA__提取story.body.content
 function parseBloomberg(html, url) {
 
-    let m = html.match(/<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/)
-    if (!m) {
+    //先找開標籤再找其後之結束標籤, 兩步各掃一次, 處理時間與輸入長度成正比
+    let m = html.match(/<script(?=[^<>]+id=["']__NEXT_DATA__["'])[^<>]*>/)
+    let from = m ? m.index + m[0].length : 0
+    let to = m ? html.indexOf('</script>', from) : -1
+    if (to < 0) {
         return { success: false, reason: 'adapter-parse-miss', message: 'bloomberg: no __NEXT_DATA__' }
     }
 
-    let rj = j2o(m[1], { returnWithStateAndMsg: true })
+    let rj = j2o(html.slice(from, to), { returnWithStateAndMsg: true })
     if (rj.state === 'error') {
         return { success: false, reason: 'adapter-parse-miss', message: 'bloomberg: __NEXT_DATA__ JSON parse failed' }
     }
@@ -68,7 +75,7 @@ function parseBloomberg(html, url) {
     }
 
     let content = paragraphs.join('\n\n')
-    let title = (isstr(story.headline) ? story.headline : extractHtmlTitle(html)).trim()
+    let title = (isstr(story.headline) ? story.headline : extractHtmlTitle(html, SITE_NAMES)).trim()
 
     if (!meetsMinContent(content)) {
         return { success: false, reason: 'empty-content', message: 'bloomberg: content too short (' + content.length + ' chars)' }

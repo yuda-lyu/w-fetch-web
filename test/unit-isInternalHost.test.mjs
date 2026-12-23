@@ -1,6 +1,7 @@
 import assert from 'assert'
 import map from 'lodash-es/map.js'
-import isInternalHost from '../src/isInternalHost.mjs'
+import isInternalHost, { isInternalResolved } from '../src/isInternalHost.mjs'
+import { IPV4, IPV6, NAMES, DIRECT } from './tools/internalHostVectors.mjs'
 
 
 //內網位址判別。
@@ -22,6 +23,28 @@ describe('內網位址判別', function() {
 
     let check = (list) => map(list, (h) => [h, isInternalHost(hostOf(h))])
     let expect = (list, want) => map(list, (h) => [h, want])
+
+    //透明代理之fake-ip模式以198.18.0.0/15回答所有主機名, 故由DNS查得者不代表內網
+    describe('由DNS查得之位址(isInternalResolved)', function() {
+
+        it('198.18.0.0/15及其IPv4對映寫法: 字面為內網, 由DNS查得者不是; 界線外兩者同判', function() {
+            let addrs = ['198.18.0.0', '198.18.0.23', '198.19.255.255', '::ffff:198.18.0.23', '::ffff:c613:ffff', '198.17.255.255', '198.20.0.0']
+            let r = map(addrs, (v) => [v, isInternalHost(v), isInternalResolved(v)])
+            let rr = [
+                ...map(addrs.slice(0, 5), (v) => [v, true, false]),
+                ...map(addrs.slice(5), (v) => [v, false, false]),
+            ]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('其餘位址與isInternalHost同判; 非位址者亦同', function() {
+            let vs = ['10.0.0.1', '127.0.0.1', '0.0.0.0', '169.254.169.254', '::1', '::ffff:10.0.0.1', 'fd00::1', '8.8.8.8', '2606:4700:4700::1111', '64:ff9b::c612:17', '', 'localhost', undefined, null, 1]
+            let r = map(vs, isInternalResolved)
+            let rr = map(vs, isInternalHost)
+            assert.strict.deepEqual(r, rr)
+        })
+
+    })
 
     describe('IPv6 之各種書寫形態同解(繞過回歸)', function() {
 
@@ -141,6 +164,28 @@ describe('內網位址判別', function() {
             let rr = [true, true, true]
             assert.strict.deepEqual(r, rr)
         })
+
+    })
+
+    //逐形式之對照表: 每個網段之首、尾、外側一格, 各後綴與尾端點, 內嵌IPv4之各種IPv6寫法
+    describe('逐形式對照表', function() {
+
+        let hostOfVector = (h) => new URL('http://' + h + '/').hostname
+
+        for (let [name, vectors, toHost, n] of [
+            ['IPv4', IPV4, hostOfVector, 69],
+            ['IPv6', IPV6, hostOfVector, 62],
+            ['主機名', NAMES, hostOfVector, 28],
+            ['直接傳入', DIRECT, (h) => h, 20],
+        ]) {
+            it(name, function() {
+                let r = map(vectors, ([form, host]) => [form, host, isInternalHost(toHost(host))])
+                assert.strict.deepEqual(r, vectors)
+
+                //表列筆數, 表被清空或截短時不會以空集合通過
+                assert.strict.equal(vectors.length, n)
+            })
+        }
 
     })
 

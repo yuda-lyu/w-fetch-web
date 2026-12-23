@@ -3,12 +3,13 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
 import estimateVisibleText from './estimateVisibleText.mjs'
-import { DETECT_PASS, DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY } from './constants.mjs'
+import dropNonText from './dropNonText.mjs'
+import { DETECT_PASS, DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY, REDIRECT_WAIT_MS } from './constants.mjs'
 import { CHALLENGE_RESOURCES } from './challengeResources.mjs'
 import { detectorReadMessage, readDetectors, ORIGIN_CUSTOM } from './detectorContract.mjs'
 import { getOptStr, getOptArr, getOptBool } from './getOpt.mjs'
 import errText from './errText.mjs'
-import { unescQuotes } from './escHtml.mjs'
+import getHtmlTitleText from './getHtmlTitleText.mjs'
 
 
 //載入與轉址interstitial之標題前綴
@@ -80,13 +81,46 @@ function _isVolumeGated(d) {
 }
 
 
+//noscript連同其內容, 未關閉者視為直到結尾
+let RE_NOSCRIPT = /<noscript(?=[\s/>])[\s\S]*?(?:<\/noscript\s*>|$)/gi
+
+
+//列出各meta refresh之延遲秒數; 只計有轉址目標者(只有秒數者為重新整理本頁)
+//逐一取出<meta>標籤再各自比對, 故不拘屬性順序; 標籤內一律用[^<>], 處理時間與輸入長度成正比
+function _refreshDelays(html) {
+    return (html.match(/<meta(?=[\s/])[^<>]*/gi) || [])
+
+        //url=之值須含反斜線與引號以外之字元: 只有引號者是空值, 不是轉址
+        .filter((v) => /http-equiv=["']refresh["']/i.test(v) && /url=["']?\\*[^"'\s<>\\]/i.test(v))
+
+        //解不出延遲者以0計
+        .map((v) => Number(v.match(/[\s"'/]content\s*=\s*(?:["']\s*)?(\d+)/i)?.[1] || 0))
+}
+
+
+//判定頁面之meta refresh屬何種轉址, 回傳'strong'、'weak'或''(沒有)
+//
+//  strong  瀏覽器會自行轉走: 不在noscript內, 且延遲不超過套件等待轉址之上限
+//  weak    正常頁面也會有: 在noscript內者只對停用script之讀者生效; 在script內者未必會寫出;
+//          延遲較長者多為新聞站之定時重新整理。此三者只有頁面幾乎無正文時才是轉址殼頁
+//
+//原本: 直接比對原文, 且不看延遲
+//為何不足: 註解內、noscript內之refresh, 與數分鐘才重新整理一次之文章頁, 皆被判為轉址而整篇抓取失敗
+function _judgeRefresh(html) {
+    if (_refreshDelays(dropNonText(html).replace(RE_NOSCRIPT, '')).some((v) => v * 1000 <= REDIRECT_WAIT_MS)) {
+        return 'strong'
+    }
+    return _refreshDelays(dropNonText(html, true)).length > 0 ? 'weak' : ''
+}
+
+
 //建立判識用之上下文
 //visible之估算須掃過整份HTML, 成本較高, 故改為惰性計算並快取,
 //僅在實際用到可見文字之判識器才付出該成本
-function _mkCtx(html, isSynth) {
+function _mkCtx(html) {
 
     let lower = html.toLowerCase()
-    let title = html.match(/<title>([^<]*)/i)?.[1]?.trim() || ''
+    let title = getHtmlTitleText(html)
     let visible = null
 
     return {
@@ -96,8 +130,7 @@ function _mkCtx(html, isSynth) {
         titleLower: title.toLowerCase(),
         get visible() {
             if (visible === null) {
-                //合成內容由escHtml轉義, 引號類先還原, 使可見字數與原文一致
-                visible = estimateVisibleText(isSynth ? unescQuotes(html) : html)
+                visible = estimateVisibleText(html)
             }
             return visible
         },
@@ -254,9 +287,17 @@ let DETECTORS = [
         evidence: 'structural',
 
         //比對的是HTML標籤結構而非內文字串: 正常文章即使談論meta refresh, 其範例碼亦已被轉義,
-        //不會命中
+        //不會命中。strong與weak之分界見_judgeRefresh
         strength: 'strong',
-        test: (c) => (c.html.match(/<meta[^>]+http-equiv=["']refresh["'][^>]+url=["']?([^"'\s>]*)["']?/i)?.[1] || '').replace(/[\\'"\s]/g, '').length > 0,
+        test: (c) => _judgeRefresh(c.html) === 'strong',
+    },
+    {
+        type: DETECT_REDIRECT,
+        message: 'meta refresh redirect',
+        evidence: 'structural',
+
+        //刻意維持weak: noscript內者與延遲較長者, 正常文章頁亦有, 須由內容量閘門分辨
+        test: (c) => _judgeRefresh(c.html) === 'weak',
     },
     {
         type: DETECT_REDIRECT,
@@ -388,7 +429,7 @@ function inspectHtml(html, opt = {}) {
     let base = useBuiltin ? DETECTORS : []
     let all = custom.length > 0 ? [...custom, ...base] : base
 
-    let c = _mkCtx(html, isSynth)
+    let c = _mkCtx(html)
 
     for (let d of all) {
         if (isSynth && d.evidence === 'structural') {

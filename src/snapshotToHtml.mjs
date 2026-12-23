@@ -2,6 +2,32 @@ import isstr from 'wsemi/src/isstr.mjs'
 import escHtml from './escHtml.mjs'
 
 
+//「角色: 文字」之各角色、所轉成之標籤、文字之比對式; 後三者之文字可帶一層引號
+let RE_TEXT = /^(.+)$/
+let RE_QUOTED = /^"?(.+?)"?$/
+let ROLES = [
+    ['paragraph', 'p', RE_TEXT],
+    ['listitem', 'li', RE_TEXT],
+    ['strong', 'strong', RE_QUOTED],
+    ['emphasis', 'em', RE_QUOTED],
+    ['text', 'span', RE_QUOTED],
+]
+
+
+//比對「角色: 文字」, 不符者回null; line須已去頭尾空白
+//先去掉冒號後之空白才比對, 不把\s*寫進比對式: 文字含.不接受之換行字元(\r、U+2028等)時整式必然失敗,
+//其時每少吃一格空白就重掃一次, 處理時間隨空白數平方成長
+function _matchRole(line) {
+    let hit = ROLES.find(([role]) => line.startsWith(role + ':'))
+    if (!hit) {
+        return null
+    }
+    let [role, tag, re] = hit
+    let m = line.slice(role.length + 1).trimStart().match(re)
+    return m ? { tag, text: m[1] } : null
+}
+
+
 /**
  * 將Camofox之accessibility snapshot轉換為簡易HTML
  *
@@ -62,42 +88,11 @@ function snapshotToHtml(snapshot, pageTitle = '') {
             continue
         }
 
-        //paragraph與paragraph: text
-        let paraMatch = trimmed.match(/^paragraph(?::\s*(.+))?$/)
-        if (paraMatch) {
-            if (paraMatch[1]) {
-                htmlParts.push(`<p>${escHtml(paraMatch[1])}</p>`)
-            }
-            continue
-        }
-
-        //listitem與listitem: text
-        let liMatch = trimmed.match(/^listitem(?::\s*(.+))?$/)
-        if (liMatch) {
-            if (liMatch[1]) {
-                htmlParts.push(`<li>${escHtml(liMatch[1])}</li>`)
-            }
-            continue
-        }
-
-        //strong: text
-        let strongMatch = trimmed.match(/^strong:\s*"?(.+?)"?\s*$/)
-        if (strongMatch) {
-            htmlParts.push(`<strong>${escHtml(strongMatch[1])}</strong>`)
-            continue
-        }
-
-        //emphasis: text
-        let emMatch = trimmed.match(/^emphasis:\s*"?(.+?)"?\s*$/)
-        if (emMatch) {
-            htmlParts.push(`<em>${escHtml(emMatch[1])}</em>`)
-            continue
-        }
-
-        //text: "..."
-        let textMatch = trimmed.match(/^text:\s*"?(.+?)"?\s*$/)
-        if (textMatch) {
-            htmlParts.push(`<span>${escHtml(textMatch[1])}</span>`)
+        //paragraph: text、listitem: text、strong: text、emphasis: text、text: "..."
+        //(paragraph與listitem獨佔一行而無內容者為容器, 由下方純文字行之排除清單略過)
+        let hit = _matchRole(trimmed)
+        if (hit) {
+            htmlParts.push(`<${hit.tag}>${escHtml(hit.text)}</${hit.tag}>`)
             continue
         }
 

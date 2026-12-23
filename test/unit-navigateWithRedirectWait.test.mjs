@@ -53,6 +53,39 @@ describe('navigateWithRedirectWait', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('只比對主機名: 網址之其他部分含原主機名, 或主機名僅尾段相同者, 皆為已轉址', async function() {
+        let page = mockPage()
+        await navigateWithRedirectWait(page, 'https://news.google.com/articles/xyz', 15000)
+        let fun = page.predicates[0]
+        let r = [
+            fun({ href: 'https://www.example.com/a?ref=news.google.com' }),
+            fun({ href: 'https://xnews.google.com/a' }),
+            fun({ href: 'https://NEWS.google.com:443/rss/x' }),
+        ]
+        let rr = [true, true, false]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    //站台常先在裸網域與www之間轉一次: 以該次為「已轉址」即停在中間頁, 取不到其後JS轉往之文章
+    it('裸網域與www之互轉不視為已轉址, 其後轉往他站才是; 兩個方向皆然', async function() {
+        let r = []
+        for (let start of ['https://go.invalid/1', 'https://www.go.invalid/1']) {
+            let page = mockPage()
+            await navigateWithRedirectWait(page, start, 15000)
+            let fun = page.predicates[0]
+            r.push([
+                'https://go.invalid/1',
+                'https://www.go.invalid/1',
+                'https://news.invalid/a',
+                'https://www.news.invalid/a',
+                'https://m.go.invalid/1',
+                'https://wwwgo.invalid/1',
+            ].map((href) => fun({ href })))
+        }
+        let rr = [false, false, true, true, true, true]
+        assert.strict.deepEqual(r, [rr, rr])
+    })
+
     it('等待轉址與networkidle逾時不視為失敗', async function() {
         let page = mockPage()
         page.waitForURL = async () => {

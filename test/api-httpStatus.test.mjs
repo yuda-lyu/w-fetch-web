@@ -1,3 +1,4 @@
+import './tools/noDns.mjs'
 import assert from 'assert'
 import fetchWebByCurl from '../src/fetchWebByCurl.mjs'
 import fetchWebByPlaywrightHeadless from '../src/fetchWebByPlaywrightHeadless.mjs'

@@ -1,3 +1,5 @@
+//匯入即安裝斷網守門(DNS、curl、本行程之連線), 見test/tools/noDns.mjs; 須先於產品模組載入
+import './noDns.mjs'
 import wpw from 'w-playwright'
 //匯入即安裝行程層守門(child_process), 見test/tools/browserGuard.mjs
 import { isShellLaunch, reportInstalledLaunch } from './browserGuard.mjs'

@@ -1,4 +1,5 @@
 import wpw from 'w-playwright'
+import isestr from 'wsemi/src/isestr.mjs'
 import getUrlErrorResult from './getUrlErrorResult.mjs'
 import { fetchedAtIso } from './fetchedAt.mjs'
 import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
@@ -6,20 +7,60 @@ import withRetry from './withRetry.mjs'
 import navigateWithRedirectWait from './navigateWithRedirectWait.mjs'
 import extractPageContent from './extractPageContent.mjs'
 import errText from './errText.mjs'
-import { getOptPInt, getOptP0Int, getOptBool } from './getOpt.mjs'
+import dropUrlAuth from './dropUrlAuth.mjs'
+import { getOptP0Int, getOptBool } from './getOpt.mjs'
 import { getBrowserPageOptions } from './requestIdentity.mjs'
 import { checkHttpStatus } from './httpStatus.mjs'
+import { createBrowserAddressGuard, readNavTimeout } from './addressGuard.mjs'
+import isFatalLaunchCode from './isFatalLaunchCode.mjs'
 
 
-//預設值
-let DEFAULT_NAV_TIMEOUT_MS = 15000
+//未另有歸因之失敗(啟動、導航、取內容)所採之reason
+let REASON_PLAYWRIGHT_ERROR = 'playwright-error'
+
+
+//取啟動錯誤之代碼; 讀不到或非'E_'起頭之字串者為E_LAUNCH
+function _launchCodeOf(err) {
+    try {
+        let code = err.code
+        return isestr(code) && code.startsWith('E_') ? code : 'E_LAUNCH'
+    }
+    catch {
+        return 'E_LAUNCH'
+    }
+}
+
+
+//導航等拋錯時, 頁面可能已轉到內網才逾時: 該情形改以internal-address回報而不重試, 否則每次重試再連一次。
+//尚未導航(about:blank)、停在瀏覽器錯誤頁、讀不到網址, 或不屬內網者回null, 照原錯誤
+async function _judgeAfterError(guard, page) {
+    try {
+        let pageUrl = page.url()
+        if (!/^https?:/i.test(pageUrl)) {
+            return null
+        }
+        let fail = await guard.next(pageUrl)
+        return fail?.finalUrl ? fail : null
+    }
+    catch {
+        return null
+    }
+}
 
 
 //單次嘗試: 開瀏覽器、導航、取內容, 並於回傳前必定關閉瀏覽器
 //資源在本函數回傳前釋放, 呼叫端才可安全進入重試退避
 async function _runOnce(url, opt, cfg, o) {
 
+    //位址檢查: 起點於啟動瀏覽器前查, 不通過即不啟動
+    let guard = createBrowserAddressGuard(opt, REASON_PLAYWRIGHT_ERROR, o.navTimeout)
+    let fail = await guard.begin(url)
+    if (fail) {
+        return fail
+    }
+
     let browser = null
+    let page = null
     try {
 
         //啟動一律經w-playwright(本套件之唯一啟動點)
@@ -27,16 +68,24 @@ async function _runOnce(url, opt, cfg, o) {
         //為何不足: Windows上Chromium 153起每啟動一個瀏覽器根行程即以無效密碼替目前使用者呼叫一次LogonUser,
         //10分鐘內10次即鎖住帳號; 而本函數每次嘗試各啟動一次(預設至多6次), 單次呼叫即可逼近門檻。
         //現在: w-playwright於每次啟動之命令列恰給一串--disable-features(Playwright預設＋AutofillAiWalletPrivatePasses＋呼叫端自給者),
-        //並統一Playwright版本(playwright-core精確1.64.1)。
+        //並統一Playwright版本(由w-playwright決定)。
         //安裝方須配合: 仍須安裝Google Chrome(channel='chrome'); 環境變數PWDEBUG(inspector值)或SELENIUM_REMOTE_URL有值時拒絕啟動;
         //W_PLAYWRIGHT_LOGON_GUARD開啟時錯誤密碼次數>=1即拒絕; 啟動失敗之message改為w-playwright之固定詞彙(不再含Playwright原錯誤之命令列與路徑)。
-        //以上拒絕與失敗皆經下方catch回playwright-error, 本函數仍不reject
-        browser = await wpw.launchChromium(cfg.launch)
+        //以上拒絕與失敗皆回playwright-error並帶launchCode, 本函數仍不reject
+        //
+        //launchCode只在「尚未取得瀏覽器」時存在: 有此欄即為本機啟動問題, 與目標網址無關
+        try {
+            browser = await wpw.launchChromium(cfg.launch)
+        }
+        catch (err) {
+            let launchCode = _launchCodeOf(err)
+            return { ok: false, retryable: !isFatalLaunchCode(launchCode), message: errText(err), launchCode }
+        }
 
         //套用呼叫端指定之HTTP請求身分
         //未指定者不帶入, 交由瀏覽器用自己的真實身分——硬套寫死的UA會與其餘指紋不一致,
         //對反偵測是負面的; 理由詳見requestIdentity.mjs
-        let page = await browser.newPage(getBrowserPageOptions(opt))
+        page = await browser.newPage(getBrowserPageOptions(opt))
 
         if (cfg.onPage) {
             await cfg.onPage(page)
@@ -49,6 +98,12 @@ async function _runOnce(url, opt, cfg, o) {
         else {
             resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: o.navTimeout })
             await page.waitForTimeout(o.postWait)
+        }
+
+        //位址檢查須先於HTTP狀態: 轉到內網而回4xx、5xx者, 歸因是走到內網而非站方回應異常
+        fail = await guard.next(page.url())
+        if (fail) {
+            return fail
         }
 
         //HTTP狀態檢核, 判準與curl階共用同一模組
@@ -66,12 +121,20 @@ async function _runOnce(url, opt, cfg, o) {
 
         //內容實際來源之網址: 轉址(含JS轉址)後page.url()即為它, 與輸入之url可能不同。
         //navigateWithRedirectWait更是刻意等到host脫離原host, 故該路徑上兩者必然不同
-        return { ok: true, html, contentKind, extra, httpCode, finalUrl: page.url() }
+        //
+        //等待、點擊與取內容期間頁面可能又導航, 故取內容後以同一個值再檢查一次
+        let finalUrl = page.url()
+        fail = await guard.next(finalUrl)
+        if (fail) {
+            return fail
+        }
+
+        return { ok: true, html, contentKind, extra, httpCode, finalUrl: dropUrlAuth(finalUrl) }
     }
     catch (err) {
 
         //導航等錯誤之訊息常含完整網址, errText遮罩其中之憑證
-        return { ok: false, message: errText(err) }
+        return await _judgeAfterError(guard, page) || { ok: false, message: errText(err) }
     }
     finally {
         if (browser) {
@@ -98,7 +161,7 @@ async function _runOnce(url, opt, cfg, o) {
  * @param {Object} cfg.launch 輸入w-playwright之launchChromium之參數物件(其合併守門參數後轉交Playwright之chromium.launch)
  * @param {Function} [cfg.onPage=null] 輸入開頁後、導航前之前置處理async函數，簽章為(page)，預設null
  * @param {Function} [cfg.afterNavigate=null] 輸入導航後、取內容前之處理async函數，簽章為(page,opt)，其回傳物件會併入成功結果，預設null
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,httpCode,...cfg.afterNavigate之回傳,method,fetchedAt,attempts}，失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（reason為'http-error'或'playwright-error'），本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,httpCode,...cfg.afterNavigate之回傳,method,fetchedAt,attempts}，失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（reason為'http-error'、'playwright-error'或'internal-address'），因走到內網而擋下者另帶finalUrl（該內網網址），瀏覽器於本機起不來者另帶launchCode，本函數不會reject
  */
 async function runPlaywright(url, opt, cfg) {
 
@@ -112,7 +175,7 @@ async function runPlaywright(url, opt, cfg) {
     }
 
     //navTimeout
-    let navTimeout = getOptPInt(opt, 'navigationTimeoutMs', DEFAULT_NAV_TIMEOUT_MS)
+    let navTimeout = readNavTimeout(opt)
 
     //postWait
     let postWait = getOptP0Int(opt, 'postNavigationWaitMs', cfg.defaultPostWaitMs)
@@ -160,8 +223,10 @@ async function runPlaywright(url, opt, cfg) {
         status: 'error',
         url,
         message: r.message,
-        reason: r.reason || 'playwright-error',
+        reason: r.reason || REASON_PLAYWRIGHT_ERROR,
         httpCode: r.httpCode,
+        ...(r.finalUrl ? { finalUrl: r.finalUrl } : {}),
+        ...(r.launchCode ? { launchCode: r.launchCode } : {}),
         method: cfg.method,
         fetchedAt,
         attempts: r.attempts,

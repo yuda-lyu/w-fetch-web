@@ -124,14 +124,14 @@ describe('內建站台adapter', function() {
             assert.strict.deepEqual(r, rr)
         })
 
-        it('剝除HTML標籤與實體並壓縮空白', function() {
+        it('剝除HTML標籤、還原實體並壓縮空白', function() {
             let html = htmlGelonghui('articleDetail', '<p>甲</p>&nbsp;&amp;<div>乙</div>   <span>' + '丙'.repeat(60) + '</span>')
             let t = parseGelonghui(html, URL_G)
             let r = [
                 includes(t.content, '<'),
                 includes(t.content, '&nbsp;'),
                 includes(t.content, '  '),
-                includes(t.content, '甲 乙'),
+                includes(t.content, '甲 &乙'),
             ]
             let rr = [false, false, false, true]
             assert.strict.deepEqual(r, rr)

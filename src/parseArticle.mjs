@@ -4,6 +4,18 @@ import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { meetsMinContent, normalizeParsed } from './adapterContract.mjs'
 import errText from './errText.mjs'
+import { estimateNesting, getDomDepth } from './nestingDepth.mjs'
+
+
+//巢狀層數上限, 超過者不解析
+//原本: 不限層數, 層數極多之頁面會使建DOM與Readability(皆同步執行)長時間占住呼叫端之行程
+//現在: 建DOM前估算、進Readability前量測, 任一超過即回parse-error, 訊息為page nesting too deep
+//一般網頁約在數十層以內; 只管走Readability之路徑, adapter之parse自行解析HTML者不受此限, 安裝方不需配合
+let MAX_NESTING_ESTIMATED = 1000
+let MAX_NESTING_DOM = 256
+
+
+let _tooDeep = () => ({ success: false, reason: 'parse-error', message: 'page nesting too deep' })
 
 
 //呼叫adapter之parse, 攔下拋錯與非法回傳, 並把成功結果投影為固定形狀
@@ -55,6 +67,10 @@ async function parseArticle(html, url, hit, meta = null) {
     let article
     try {
 
+        if (estimateNesting(html, MAX_NESTING_ESTIMATED) > MAX_NESTING_ESTIMATED) {
+            return _tooDeep()
+        }
+
         //base url取最終網址: Readability以它解析相對連結與判斷同源。
         //此前恆用請求網址, 轉址後的頁面其文內相對連結會被解析到**轉址來源**的origin
         //
@@ -68,7 +84,11 @@ async function parseArticle(html, url, hit, meta = null) {
             url: isestr(meta?.finalUrl) ? meta.finalUrl : url,
             virtualConsole: new VirtualConsole(),
         })
-        article = new Readability(doc.window.document).parse()
+        let document = doc.window.document
+        if (getDomDepth(document.body, MAX_NESTING_DOM) > MAX_NESTING_DOM) {
+            return _tooDeep()
+        }
+        article = new Readability(document).parse()
     }
     catch (err) {
 
