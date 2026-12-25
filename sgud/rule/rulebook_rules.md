@@ -71,9 +71,22 @@
   1. 當機回報預設關：傳 `CAMOFOX_CRASH_REPORT_ENABLED=false`；只有**呼叫端行程**之同名環境變數經 wsemi `cbol` 判為 `true`（去前後空白之小寫 `true`）才傳 `'true'`；`''`、`'FALSE'`、`'TRUE'`、`'0'`、`'1'`、`'yes'` 皆傳 `'false'`。`CAMOFOX_CRASH_REPORT_URL` 等其餘變數原樣帶入。
   2. 綁定位址預設 `127.0.0.1`：呼叫端行程未設或僅空白時傳 `CAMOFOX_BIND_HOST=127.0.0.1`，已設者（去前後空白後非空）以該值傳、不覆蓋。連線之 base 隨 server 實際綁定之位址（單一擁有者 `buildBaseUrl(env, port)`，讀 `buildServerEnv` 所組環境中之 `CAMOFOX_BIND_HOST`）：預設之 `127.0.0.1` 連 `127.0.0.1`（不經 `localhost`，以免同埠另有他人綁在 `::1` 時被帶走）；萬用位址（`0.0.0.0`、`::`、`[::]`）連 `localhost`；IPv6 字面加方括號（`::1`→`[::1]`）；其餘（`localhost`、具體 IPv4、主機名）連該位址本身。**判準是「server 綁在哪就連哪」**——此前使用端自設具體位址（如區網之具體 IPv4、`127.0.0.2`）時仍連 `localhost`，server 只綁該位址而連不到，整個階被判失敗（2026-12-13 外審指出，原註解與 README 只寫「使用端自設者連 `localhost`」，未涵蓋此情形）。
   3. 不改寫呼叫端之 `process.env`（只作用於本次起之 server 行程）；Windows 環境變數不分大小寫：讀取走 `process.env`（不分大小寫），寫入前於展開後之複本刪同名異大小寫鍵（`_setEnvKey`），避免 server 收到兩個同名鍵。
-- 站點全集：本套件起第三方 server 行程之站點只有 `runCamofoxAttempt.mjs` 之 `spawn('node', [cfg.camofoxServer])`（`rg -n "spawn\(" src`＝1）；curl 與 Playwright 啟動不屬此規則（Playwright 經 `w-playwright`，見 R-TEST-BROWSER）。
+- 站點全集：本套件起第三方 server 行程之站點只有 `runCamofoxAttempt.mjs` 之 `spawn('node', [...cfg.nodeArgs, cfg.camofoxServer])`（`rg -n "spawn\(" src`＝1）；curl 與 Playwright 啟動不屬此規則（Playwright 經 `w-playwright`，見 R-TEST-BROWSER）。
 - 測試夾具：假 server 一律綁 `127.0.0.1`（`test/tools/camofoxServerFake.mjs`，並於 `CAMOFOX_BIND_HOST` 設為他值時拋錯，使夾具與產品之綁定同向）；`test/tools/camofoxScriptServer.mjs` 之 `envFile`／`host` 模式回報 server 實收之環境與綁定位址，`hostFile` 模式逐列記錄各請求所帶之 `Host` 標頭（＝本套件實際連線所用之主機與埠）。Windows 上「未指定位址之 listener 不擋後起之 `127.0.0.1` 同埠 listener」，故昔日以占埠假 server 阻擋真 server 之寫法在綁定改變後失效，見經驗十四。
 - 守門：`test/api-camofoxAttempt.test.mjs`「server環境之當機回報開關與綁定位址」14 案（假 server 子行程回報實收環境；`buildServerEnv` 表列；win32 小寫鍵；`process.env` 未被改寫；`::1` 誘餌 server 證明 base 為 `127.0.0.1`；`buildBaseUrl` 表列，並以夾具記錄之 `Host` 標頭驗預設、萬用位址、具體位址、IPv6 各情形；win32 大小寫鍵去重）。手寫變異 M1–M5、M16 見經驗十四；機械變異（mutcheck）對 `runCamofoxAttempt.mjs` 改動行 43 項全殺。
+
+**R-CAMOFOX-DRIVER（Camofox 階自帶專用之 playwright-core；2026-12-25）**
+
+- 動機：Camoufox 逐一檢核每個協定請求，多一個不認得之欄位即整個請求拒收。該階之 server 原使用依賴樹中由 `w-playwright` 決定版本之 `playwright-core`，後者一升版即可能使該階全數失敗，且只表現為開分頁或取 snapshot 失敗，看不出原因。兩者之升版節奏不同，故分開釘住。
+- 規則：
+  1. 驅動為別名依賴 `playwright-core-camofox`（`npm:playwright-core@<精確版本>`），不寫範圍。版本於 `package.json` 與 `resolveCamofoxDriver.mjs` 之 `DRIVER_VERSION` 各一處，兩者與已安裝者須一致（守門見下）。
+  2. 只在 server 之子行程內改用：起該行程時以 node 參數 `--import` 載入 `camofoxDriverHook.mjs`，不動 `NODE_OPTIONS`，故呼叫端已設者照常生效；本套件其他模組不得匯入該掛鉤檔（匯入即對當時之行程生效）。**掛鉤檔只匯入 Node 內建模組，不匯入 wsemi**：server 行程只保證該檔與驅動存在；使用端自行打包者，wsemi 已併入其執行檔而可能不在 `node_modules`，一經匯入 server 即起不來，使用端只得到 `E_START_TIMEOUT`。
+  3. 只改換 `@askjo/camofox-browser` 與 `camoufox-js` 內之模組所匯入之 `playwright-core`（含子路徑；`import` 與 `require` 皆然），依匯入者所屬套件之 `package.json` 名稱判定，不看路徑字樣。只用 Node 之 `module.registerHooks`。
+  4. 掛鉤檔與驅動之位置一律以 `file:` 網址傳遞；路徑含空白、中文、`#`、`%` 者皆須可用。兩者與 `@askjo/camofox-browser` 之 `server.js`（`resolveCamofoxServer`）先由本套件之位置尋找，再由工作目錄尋找（打包後之執行檔不在套件內）。由工作目錄尋找時，以該處找到之 `w-fetch-web` 之位置為先（pnpm、巢狀安裝等不攤平之佈局，只有由它之位置才找得到；執行檔在使用端專案之外而根層另有同名不同版者亦不取），其次才為工作目錄本身。尋找次序之函數 `findFirst`、`findSelf` 只在 `resolveCamofoxDriver.mjs` 一處，兩者共用。
+  5. 驅動未安裝、名稱或版本不符、掛鉤檔不在者，回 `camofox-not-found`、`E_NOT_INSTALLED`，不起 server，訊息寫明所需與所得；**不得改用依賴樹中之他版**。
+  6. 升版前先使 `unit-camofoxDriverProtocol` 全綠：新增之「不收欄位」先判何時送出，server 抓取一頁會用到者不可升版，用不到者列入該檔之 `KNOWN` 並寫理由；再以 `WFETCHWEB_TEST_CAMOFOX=1` 實際抓取（本機頁面，及還原含 localStorage 之 profile，各一案）。`KNOWN` 須與該版實際送出者完全相同，不保留已不送出之項目，否則日後升到會再送出之版本時不轉紅。Camoufox 換版時以 `test/tools/camoufoxProtocol.mjs` 重產固定之參數表。
+- 站點全集：取得參數者 1（`fetchWebByCamofox` 之 `resolveCamofoxDriver()`）；使用者 1（`runCamofoxAttempt` 之 `spawn`，`cfg.nodeArgs` 必給，漏給即失敗而不是照跑）。掛鉤檔不由 `WFetchWeb.mjs` 匯入，故不在 dist 之內，隨 `src/` 發布；由 dist 執行者取相鄰之 `src/`。
+- 守門：`test/api-camofoxDriver.test.mjs`（以假的使用端專案走完整之抓取，模組解析、起行程、HTTP 皆為真；另以已安裝之真套件量測各處匯入所得之版本；另驗掛鉤檔只匯入內建模組、只留 README 所列套件之佈局、pnpm 與巢狀佈局；真的抓取 2 案須明示開啟）、`test/unit-camofoxDriverProtocol.test.mjs`（升版守門與比對工具之自檢，不起瀏覽器）。
 
 **R-ADDR-GUARD（位址檢查：套件自己不得走到內網；2026-12-24）**
 

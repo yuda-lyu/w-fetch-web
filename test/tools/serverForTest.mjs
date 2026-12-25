@@ -22,6 +22,12 @@ let htmlArticle = `<!DOCTYPE html>
 </html>`
 
 
+//正常文章頁, 另以script寫出localStorage內鍵k之值
+let htmlStorage = htmlArticle.replace('</article>', `<p id="s">none</p>
+</article>
+<script>document.getElementById('s').textContent = 'stored: ' + localStorage.getItem('k')</script>`)
+
+
 //內容過短頁, 供斷言empty-response
 let htmlShort = 'hi'
 
@@ -99,6 +105,7 @@ let htmlCnChallenge = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>�
  *
  * 提供路由：
  * /article 回200正常文章頁；
+ * /storage 回200正常文章頁，另寫出localStorage內鍵k之值；
  * /cfchallenge 回200 Cloudflare驗證頁(iframe選取器可命中)；
  * /cfmanaged 回200 Cloudflare managed challenge頁(僅frames之url命中, 有容器)；
  * /cfmanaged-nobox 回200同上但無容器；
@@ -141,6 +148,10 @@ function serverForTest() {
 
             if (pathname === '/article') {
                 send(200, htmlArticle)
+                return
+            }
+            if (pathname === '/storage') {
+                send(200, htmlStorage)
                 return
             }
             if (pathname === '/short') {

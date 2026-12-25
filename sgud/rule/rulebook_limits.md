@@ -7,7 +7,7 @@
 | 項目 | 狀態 |
 |---|---|
 | **camofox 不可並發** | 固定埠 19377，就緒探測不驗證 server 身分。已文件化於 `fetchWebByCamofox`／`fetchWeb` JSDoc 與 README；需並行時須給不同 `port` |
-| 2 個 pending 測試 | camofox 未安裝分支（已安裝機器不適用）、真實瀏覽器測試（需 `WFETCHWEB_TEST_CAMOFOX=1`），皆為環境相依 |
+| 4 個 pending 測試 | camofox 未安裝分支（已安裝機器不適用）、實際啟動 Camoufox 者 3 案（需 `WFETCHWEB_TEST_CAMOFOX=1`：`unit-fetchWebByCamofox` 抓外部頁面 1 案、`api-camofoxDriver` 抓本機頁面 2 案），皆為環境相依 |
 | `postNavigationWaitMs` 兩階不同值 | headless 3000／headed 5000，差異自初版即存在且未見記錄，兩數字未經量測；已於註解標明而非編造理由 |
 | Linux `killProcessTree` | 經 `execProcessKillPid`（ps 之 ppid 樹、SIGKILL），本套件未在真 Linux 主機執行過；server 先行結束而子孫已改掛他行程者不在樹內 |
 | 遮罩之涵蓋 | R-DIAG-MASK 之外之查詢參數名（`key`、`sig` 等）、百分比編碼之巢狀網址（`url=https%3A%2F%2Fu%3Apw%40…`）不遮；wsemi 無 opt 增鍵名之外之簡便宣告法，需要時以 `opt.patterns` 另議 |
@@ -22,7 +22,7 @@
 | 屬性值內之 `<!--` 被當成註解起首 | `dropNonText` 不解析屬性：`<input value="<!--">` 之後至下一個 `-->`（沒有則至結尾）之正文不計，可能判為 `empty`。要分辨須逐一解析標籤之屬性，比對式未成對之引號會使耗時超線性；實際頁面少見，不處理 |
 | 轉址目標過長者 curl 階失敗 | 網址以命令列引數傳遞，Windows 約逾 3.2 萬字元即起不了 curl；視為確定性失敗而不重試。改由標準輸入傳遞須與自訂標頭共用同一輸入，未有需求前不做（README〈已知限制〉） |
 | 大量未關閉之行內標籤層層相套者 | 剖析後即為深層巢狀，回 `parse-error`、`page nesting too deep`，即使版面並不複雜；256 層之上限不因此放寬。須取得者以 `parse:false` 取原始 HTML 或註冊 adapter 之 `parse`（README〈已知限制〉） |
-| 相依之 Playwright 為 1.65.0～1.66.0 時，Camofox 階無法使用 | 開新內容時多送一個 Camoufox 不收之欄位；1.66.1 起上游已移除該欄位（未實測） |
+| Camofox 階所用之驅動不收之功能 | 固定之 1.63.0 有 6 項欄位 Camoufox 135.0.1 不收（清單與各自何時送出見 `unit-camofoxDriverProtocol` 之 `KNOWN`），server 抓取一頁時不經過。**不用 1.64.0**：它於攔截請求時多送 1 項不收之欄位，而 server 還原 profile 內含 localStorage 之狀態（`origins` 非空）須攔截請求，開分頁即失敗；1.63.0 可還原（皆為實測）。本套件取完即強制結束 server，不觸發其存檔；server 收到中斷訊號自行收尾時會存檔，故 profile 內可能留有此種狀態 |
 | `parse-error` 混用「parse 拋錯」與「回傳形狀錯誤」 | 後者（非物件、`success` 非布林）多為確定性程式錯，對任何 html 都一樣錯，卻與拋錯同樣續走階梯（`fallback` 預設下至多白走三次瀏覽器）。要區分須新增 reason 值（值域變更），複審 A 提出，**另案待決** |
 | `isValidAdapter` 接受 `{fetch: fn, parse: 'oops'}` | 只要求 fetch 與 parse 至少一個是函數；型別錯的另一個被靜默忽略（parseArticle 走 Readability、fetchWeb 不插 adapter 階）。屬「有 prop 卻無效」，複審 A 提出，**另案待決** |
 | `fallback` 對只有 parse 掛點之 adapter 無作用 | 沒有 fetch 掛點就沒有 adapter 階；其 parse 失敗恆續走（換抓取器可能得到不同 html）。已於 adapterContract／README 文件化並有測試釘住；要讓它生效屬新語意（「我的 parse 失敗時別再換爬法」），未有需求前不做 |

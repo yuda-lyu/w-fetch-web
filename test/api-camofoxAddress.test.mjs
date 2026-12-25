@@ -70,6 +70,7 @@ describe('Camofox階之位址檢查(單次嘗試, 真子行程)', function() {
             let t = await runCamofoxAttempt(URL_T, {
                 opt: { _lookup: PUBLIC, ...opt },
                 camofoxServer: FP_SERVER,
+                nodeArgs: [],
                 port: await freePort(),
                 serverStartTimeoutMs: 15000,
                 snapshotRetries: 2,

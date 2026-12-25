@@ -40,14 +40,20 @@ npm i w-fetch-web
 Note:
 - `fetchWebByCurl` needs `curl` in system PATH.
 - `fetchWebByPlaywrightHeadless` and `fetchWebByPlaywrightHead` need **Google Chrome** installed (launched through `w-playwright` with `channel: 'chrome'`).
-- `fetchWebByCamofox` spawns the `@askjo/camofox-browser` server as a child process, and needs the Camoufox binaries fetched by that package's postinstall.
+- `fetchWebByCamofox` spawns the `@askjo/camofox-browser` server as a child process, and needs the Camoufox binaries fetched by that package's postinstall. The server runs on a pinned copy of `playwright-core` that ships with this package (see "Camofox driver" below).
 
 Browser launch (w-playwright):
-- 兩個Playwright抓取函數(含`fetchWeb`之`playwright`、`playwright-headed`兩法)一律經自有套件`w-playwright`啟動瀏覽器，本套件不直接依賴`playwright`／`playwright-core`。安裝本套件即經`w-playwright`帶入`playwright-core`，版本由`w-playwright`決定；使用端不需、也不應另裝`playwright`。
+- 兩個Playwright抓取函數(含`fetchWeb`之`playwright`、`playwright-headed`兩法)一律經自有套件`w-playwright`啟動瀏覽器，本套件不直接依賴`playwright`／`playwright-core`。安裝本套件即經`w-playwright`帶入`playwright-core`，版本由`w-playwright`決定；使用端不需、也不應另裝`playwright`。Camofox階不經此途徑，見下方Camofox driver。
 - 只用系統Chrome(`channel: 'chrome'`)，**須自行安裝Google Chrome**。不使用Playwright受管之瀏覽器，故不需`ensureChromium()`，也**不要用`npx playwright install`**(依賴樹中他版被提升時會下載到不同版本之瀏覽器)；離線環境只需安裝Google Chrome(`PLAYWRIGHT_BROWSERS_PATH`只影響受管瀏覽器，本套件用不到)。
 - **守門參數與原因**：Windows上Chromium 153起，每啟動一個瀏覽器根行程即以無效密碼替目前使用者呼叫一次`LogonUser`(錯誤密碼次數+1；常見之帳戶原則為10分鐘內10次即鎖住帳號)，而本套件每次嘗試各啟動一次瀏覽器(預設含重試至多6次)。`w-playwright`於每次啟動之命令列恰給一串`--disable-features`(Playwright預設清單＋`AutofillAiWalletPrivatePasses`＋呼叫端自給者)，用以停用該功能；不提供關閉之選項。已實測錯誤密碼次數增量為0之組合(瀏覽器版本、通道、無頭)與未驗證之範圍(含有頭)見`w-playwright`之README〈驗證狀態〉，未列者不視為已證。
 - **拒絕啟動之情形**(皆回`status:'error'`、`reason:'playwright-error'`，函數仍不reject；另帶`launchCode`，此類拒絕重試也不會成功，故只嘗試1次)：環境變數`PWDEBUG`為inspector模式之值(含其npm別名，且`w-playwright`載入時之值亦算)、`SELENIUM_REMOTE_URL`有值(兩者會使守門失效)；依賴樹之`playwright-core`版本與`w-playwright`內附表不符；環境變數`W_PLAYWRIGHT_LOGON_GUARD`開啟，且目前使用者之錯誤密碼次數≥1、帳號已鎖或讀不到(非Windows、網域帳號等一律讀不到)。詳見`w-playwright`之README。
 - **行為變更**(改經`w-playwright`起)：啟動失敗之`message`改為`w-playwright`之固定詞彙(如`browser launch failed`、`unsupported environment: PWDEBUG`)，不再含Playwright之原錯誤(其內含完整命令列與設定檔路徑)。請以`reason`與`launchCode`(見〈launchCode〉)判斷，勿解析`message`；導航與取內容之失敗訊息不變。
+
+Camofox driver (playwright-core-camofox):
+- Camofox階使用本套件自帶之`playwright-core`，以別名依賴`playwright-core-camofox`安裝，版本固定(現為1.63.0)，不隨`w-playwright`升級。原因：Camoufox對多出一個欄位之請求整個拒收，而較新之`playwright-core`會多送其不認得之欄位。安裝本套件即帶入，使用端不需另裝或設定。
+- 改用只發生於Camofox server之子行程內，且只及於`@askjo/camofox-browser`與`camoufox-js`所匯入之`playwright-core`：起該行程時以`--import`載入本套件之`src/camofoxDriverHook.mjs`(Node之`module.registerHooks`)。呼叫端之行程、兩個Playwright抓取函數與其他套件皆不受影響；呼叫端已設之`NODE_OPTIONS`原樣傳入且照常生效。
+- 該別名未安裝，或名稱、版本不符(如以`overrides`改寫)時，不起server，回`reason:'camofox-not-found'`、`launchCode:'E_NOT_INSTALLED'`，`message`寫明所需與所得之版本；不會改用其他版本。
+- 自行打包使用端程式者，請保留`node_modules`內之`w-fetch-web`、`playwright-core-camofox`與`@askjo/camofox-browser`(連同其自身之依賴)，並以使用端專案為工作目錄執行：掛鉤檔、驅動與`@askjo/camofox-browser`先由本套件之位置尋找，再由工作目錄(含由該處找到之`w-fetch-web`之位置)尋找；掛鉤檔只用Node內建模組，不需另留其他套件。以pnpm安裝或巢狀安裝者亦可取得，不必另列為使用端之直接依賴。
 
 Parsing (jsdom + Readability):
 - 解析(`parse:true`且未命中adapter之`parse`時)以`jsdom`建DOM、交`@mozilla/readability`取出`title`與`content`。安裝本套件即帶入`jsdom`(現為31.x)；Node.js版本須符合其`engines`(`^22.22.2 || ^24.15.0 || >=26`，與30.x相同)。
@@ -158,7 +164,7 @@ await test()
 | launchCode | 對應之`reason` | 意義 |
 | --- | --- | --- |
 | `E_`起頭之代碼（如`E_ENV`、`E_LAUNCH`） | `playwright-error` | 尚未取得瀏覽器即失敗，值為`w-playwright`之錯誤代碼，讀不到者為`E_LAUNCH`。`E_ENV`、`E_PW_VERSION`、`E_LOGON_GUARD`、`E_BROWSER_MISSING`、`E_ARG`只嘗試1次；其餘照`maxRetries`重試，未安裝Google Chrome者現為`E_LAUNCH`，屬後者 |
-| `E_NOT_INSTALLED` | `camofox-not-found` | 未安裝`@askjo/camofox-browser` |
+| `E_NOT_INSTALLED` | `camofox-not-found` | 未安裝`@askjo/camofox-browser`，或其專用之`playwright-core`未安裝、版本不符(見Camofox driver) |
 | `E_SPAWN` | `camofox-error` | Camofox server之行程起不來 |
 | `E_START_TIMEOUT` | `camofox-error` | Camofox server未於`serverStartTimeoutMs`內就緒 |
 
@@ -184,7 +190,7 @@ await test()
 | `empty-response` | HTTP回應本文過短（curl階） | 否 |
 | `curl-error` | curl執行失敗（連線失敗、逾時、查不到主機名等） | 是（已自動重試；轉址超過20次、轉址至http與https以外、網址長到無法作為命令列引數者不重試） |
 | `playwright-error` | Playwright啟動、導航或取內容失敗 | 是（已自動重試；確定性之啟動拒絕除外，見〈launchCode〉） |
-| `camofox-not-found` | 未安裝`@askjo/camofox-browser` | 否 |
+| `camofox-not-found` | 未安裝`@askjo/camofox-browser`，或其專用之`playwright-core`未安裝、版本不符（`message`寫明是哪一項） | 否，須重新安裝 |
 | `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗，或推導之網址查不到主機名 | 是（已自動重試） |
 | `camofox-empty` | Camofox取得之snapshot確實無足量內容 | 否 |
 | `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果（含回傳值之欄位讀取拋錯），或頁面巢狀層數超過上限（`page nesting too deep`） | 否 |
@@ -232,7 +238,8 @@ await test()
 - 同一行程大量並行抓取時，名稱查詢共用Node之執行緒池，名額占滿者須排隊而可能逾時；可於啟動行程前以環境變數`UV_THREADPOOL_SIZE`調高。
 - 解析後之巢狀超過256層者不解析，回`parse-error`、`page nesting too deep`。版面並不複雜而含大量未關閉之行內標籤（如以`<i/>`書寫之圖示、漏寫`</span>`）者，因解析時層層相套而可能超過。須取得者以`parse:false`取原始`html`，或註冊adapter之`parse`。
 - curl階之網址（含轉址目標）以命令列引數傳遞：Windows上約逾3.2萬字元者起不了curl，回`curl-error`（`spawn ENAMETOOLONG`）且不重試。
-- 相依之Playwright為1.65.0～1.66.0時，Camofox階無法使用；1.66.1起上游已移除不相容之欄位（未實測）。
+- Camofox階之`playwright-core`固定於1.63.0，不隨`w-playwright`升級；1.65.0至1.66.1會送出Camoufox（135.0.1）不收之欄位，不可用。1.63.0亦有少數功能如此（指定或變更viewport、錄製畫面等），該階抓取一頁時不會用到。
+- Camofox階以同一設定檔重複抓取，而其內已存有localStorage者，開分頁須先還原而較久；機器忙碌時可能每次皆逾單次請求之上限（15秒），重試後回`camofox-error`。
 
 #### Adapters:
 adapter用於覆寫特定站台之取得、判識與解析方式，形狀為`{id, match, fetch, parse, inspect, fallback}`。
@@ -443,6 +450,8 @@ srv.close()
 
 | 項目 | 原本 | 現在 | 安裝方須配合 |
 |---|---|---|---|
+| Camofox階所用之`playwright-core` | 依賴樹中由`w-playwright`決定之版本；其為1.65.0至1.66.1時，該階每次皆於開分頁或取snapshot時失敗（`camofox-error`） | 本套件自帶之固定版本（別名`playwright-core-camofox`，現為1.63.0），只於Camofox server之行程內改用 | 無；曾為此以`overrides`釘住`playwright-core`者可移除 |
+| `camofox-not-found`（`E_NOT_INSTALLED`）之範圍 | 只代表未安裝`@askjo/camofox-browser` | 另含專用之`playwright-core`未安裝或版本不符，此時不起server | 以`overrides`或去重工具改寫`playwright-core-camofox`之版本者，請排除該項 |
 | 轉址服務網址所帶之目標為內網 | 改以原網址走一般流程 | `internal-address`，`attempts`為空陣列，不發任何請求 | 認可該目標者，自行取出目標網址直接呼叫 |
 | 呼叫端給定之公開網址轉到內網 | 照常取回內容 | `internal-address`，帶`finalUrl` | 認可該位址者，以`finalUrl`再呼叫一次；或直接以內網網址為起點 |
 | 轉址服務所帶之目標，其主機名之DNS指向內網 | 照常抓取 | `internal-address`；`url`即為該目標，`finalUrl`與其相同時省略 | 認可該目標者，以`finalUrl \|\| url`再呼叫一次 |
@@ -500,7 +509,7 @@ srv.close()
 |---|---|
 | `WFETCHWEB_REAL_CHROME=1` | 需瀏覽器之無頭案例改用安裝版 Google Chrome；本機沒有 Chrome 時略過 |
 | `WFETCHWEB_REAL_CHROME_HEADED=1` | 須與上者同時設定：有頭抓取器之案例改以安裝版 Chrome 有頭執行（會開視窗，需桌面環境） |
-| `WFETCHWEB_TEST_CAMOFOX=1` | 另跑實際啟動 Camoufox 之案例（須已下載其執行檔） |
+| `WFETCHWEB_TEST_CAMOFOX=1` | 另跑實際啟動 Camoufox（無頭）之案例（須已下載其執行檔）：兩案抓取本機頁面，一案抓取 `example.com` |
 
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-fetch-web/global.html).

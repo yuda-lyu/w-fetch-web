@@ -54,7 +54,7 @@ let REASONS = Object.freeze({
     'empty-response': 'HTTP回應本文過短(curl階)',
     'curl-error': 'curl執行失敗(連線失敗、逾時等)',
     'playwright-error': 'Playwright導航或取內容失敗',
-    'camofox-not-found': '未安裝@askjo/camofox-browser',
+    'camofox-not-found': '未安裝@askjo/camofox-browser, 或其專用之playwright-core未安裝、版本不符',
     'camofox-error': 'Camofox server啟動、tab建立或snapshot傳輸失敗(可重試)',
     'camofox-empty': 'Camofox取得之snapshot確實無足量內容(重試無益)',
 

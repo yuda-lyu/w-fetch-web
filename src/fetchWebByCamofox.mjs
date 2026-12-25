@@ -3,6 +3,7 @@ import { fetchedAtIso } from './fetchedAt.mjs'
 import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import resolveCamofoxServer from './resolveCamofoxServer.mjs'
+import resolveCamofoxDriver from './resolveCamofoxDriver.mjs'
 import snapshotToHtml from './snapshotToHtml.mjs'
 import runCamofoxAttempt from './runCamofoxAttempt.mjs'
 import { readNavTimeout } from './addressGuard.mjs'
@@ -23,7 +24,8 @@ let SNAPSHOT_MIN_CHARS = 50
  *
  * 流程：
  * 以Node模組解析機制取得已安裝之@askjo/camofox-browser之server.js位置；
- * spawn `node <server.js>` 啟動Camofox server；
+ * 確認專用之playwright-core（別名依賴playwright-core-camofox）已安裝且版本相符；
+ * spawn `node --import <掛鉤檔> <server.js>` 啟動Camofox server，使其改用該專用版本；
  * POST /tabs 建立tab；
  * GET /tabs/:id/snapshot 取accessibility snapshot(含內部重試)；
  * DELETE /tabs/:id 關閉tab；
@@ -32,13 +34,17 @@ let SNAPSHOT_MIN_CHARS = 50
  * 對server之每次HTTP請求皆有15秒硬上限，逾時即abort，不因server無回應而永久等待；
  * 單次嘗試之server啟動與清理皆由runCamofoxAttempt完成，故重試退避期間不會佔用該埠
  *
+ * 專用之playwright-core：新版Playwright會多送Camoufox不收之協定欄位，故本階不使用依賴樹中由w-playwright決定版本者，
+ * 而自帶一份；改換只發生於camofox server之行程內，不影響兩個Playwright階與呼叫端之行程，呼叫端已設之NODE_OPTIONS照常生效。
+ * 細節見resolveCamofoxDriver與camofoxDriverHook
+ *
  * 起server時之環境變數：當機回報預設關閉(傳CAMOFOX_CRASH_REPORT_ENABLED=false；只有呼叫端行程之同名環境變數為true時才開啟)，
  * 綁定位址預設127.0.0.1(呼叫端行程已設CAMOFOX_BIND_HOST者原樣傳入)，其餘環境變數原樣傳入；細節見runCamofoxAttempt之buildServerEnv
  *
  * 該套件之server.js無任何export且於top-level即無條件listen，故只能spawn為子行程執行，
- * 不可直接import；解析不到安裝位置時回傳reason='camofox-not-found'。
+ * 不可直接import；解析不到安裝位置，或專用之playwright-core未安裝、版本不符時，回傳reason='camofox-not-found'且不起server。
  *
- * 失敗歸因分四種：'camofox-not-found'為未安裝、'camofox-empty'為頁面確實無足量內容（重試無益）、
+ * 失敗歸因分四種：'camofox-not-found'為未安裝（含專用之playwright-core版本不符）、'camofox-empty'為頁面確實無足量內容（重試無益）、
  * 'camofox-error'為server啟動失敗、tab建立失敗、snapshot傳輸失敗或推導而來之網址查不到名稱（可重試）、
  * 'internal-address'為推導而來之網址指向內網或公開網址轉到內網（不重試，規則見addressGuard）
  *
@@ -91,19 +97,28 @@ async function fetchWebByCamofox(url, opt = {}) {
         return rErr
     }
 
+    //notInstalled, 本階所需之套件未安裝, 不起server
+    let notInstalled = (message) => ({
+        status: 'error',
+        url,
+        message,
+        reason: 'camofox-not-found',
+        launchCode: 'E_NOT_INSTALLED',
+        method: METHOD,
+        fetchedAt,
+        attempts: 0,
+    })
+
     //camofoxServer
     let camofoxServer = resolveCamofoxServer()
     if (!camofoxServer) {
-        return {
-            status: 'error',
-            url,
-            message: '@askjo/camofox-browser not installed (npm install @askjo/camofox-browser)',
-            reason: 'camofox-not-found',
-            launchCode: 'E_NOT_INSTALLED',
-            method: METHOD,
-            fetchedAt,
-            attempts: 0,
-        }
+        return notInstalled('@askjo/camofox-browser not installed (npm install @askjo/camofox-browser)')
+    }
+
+    //driver, 專用驅動不可用時即停止: 任其使用依賴樹中之他版, 只會於開分頁或取snapshot時才失敗, 看不出原因
+    let driver = resolveCamofoxDriver()
+    if (!driver.ok) {
+        return notInstalled(driver.message)
     }
 
     //port
@@ -132,6 +147,7 @@ async function fetchWebByCamofox(url, opt = {}) {
         opt,
         navTimeout,
         camofoxServer,
+        nodeArgs: driver.nodeArgs,
         port,
         serverStartTimeoutMs,
         snapshotRetries,

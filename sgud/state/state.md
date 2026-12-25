@@ -7,9 +7,10 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.102（2026-12-24 核實；`package-lock.json` 相同）；本檔標「晚於 1.0.102」者為其後之改動 |
-| `wsemi` | `^1.9.125`（已安裝 1.9.125）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
+| `package.json` 版本 | 1.0.103（2026-12-25 核實；`package-lock.json` 相同）；本檔標「晚於 1.0.102」者為 1.0.103 起之改動，標「晚於 1.0.103」者尚未發布 |
+| `wsemi` | `^1.9.127`（已安裝 1.9.127）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
 | 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.17`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
+| Camofox 階之驅動（晚於 1.0.103） | 自帶別名依賴 `playwright-core-camofox`（`npm:playwright-core@1.63.0`，精確版本），與 `w-playwright` 之版本無關（帳本 R-CAMOFOX-DRIVER） |
 | `jsdom` | `^31.3.0`（已安裝 31.3.0；30→31 之逐項差異與判讀見帳本四）。傳遞相依 `parse5` 8.1.1 |
 | `@mozilla/readability` | 0.6.0 |
 | Node.js 需求 | 隨 `jsdom` 之 `engines`：`^22.22.2 \|\| ^24.15.0 \|\| >=26` |
@@ -48,6 +49,17 @@
 | 測試 | `unit-hookNoReject`（54 案）、`unit-adapterContract`（60）／`unit-detectorContract`（56）／`unit-findAdapter`（41）／`unit-fetchContract`（35，契約模組）、`unit-hookReadOwner`（19 案，結構守門）、`api-camofoxAttempt`（23 案，假 server 子行程回報實收環境）；工具 `test/tools/hostile.mjs`（取值器替身）；手寫變異 M1–M20（M9c 為備援，單獨移除存活，成對移除 M9e 即紅）；機械變異（mutcheck）src 八檔 369 項殺 360、餘 8 等價與 1 同步懸置，`runCamofoxAttempt.mjs` 43 項全殺 |
 | 範圍外（已知未修） | `getOptArr` 把「整個已撤銷之 Proxy 作為 `opt.adapters`／`opt.detectors`」視為未給（R-OPT-READ 之既有語意）；`isValidAdapter`／`isValidDetector`／`normalizeDetector` 保留為對外 API，下游不再呼叫 |
 
+## Camofox 階之專用驅動（2026-12-25，晚於 1.0.103；帳本 R-CAMOFOX-DRIVER）
+
+| 項目 | 現況 |
+|---|---|
+| 改換方式 | `fetchWebByCamofox` 經 `resolveCamofoxDriver` 取得 node 參數，`runCamofoxAttempt` 起 server 時置於 `server.js` 之前；`camofoxDriverHook.mjs` 只於該子行程內把 `@askjo/camofox-browser` 與 `camoufox-js` 所匯入之 `playwright-core` 改為別名者（`import`、`require`、子路徑）；`NODE_OPTIONS` 不動。掛鉤檔只匯入 Node 內建模組 |
+| 尋找次序 | 驅動：本套件之位置 → 由工作目錄找到之 `w-fetch-web` 之位置 → 工作目錄；掛鉤檔：同資料夾 → 相鄰之 `src/` → 由工作目錄找到之 `w-fetch-web` 之 `src/`。`server.js`：同驅動。自行打包之使用端，攤平、pnpm、巢狀三種佈局皆可用 |
+| 不可用時 | 別名未安裝、名稱或版本不符、掛鉤檔不在者回 `camofox-not-found`、`E_NOT_INSTALLED`，不起 server |
+| 升版守門 | `test/unit-camofoxDriverProtocol.test.mjs`：靜態比對別名版本所送之方法與欄位是否為 Camoufox 135.0.1 所收（固定之參數表 `test/tools/camoufoxProtocol-135.0.1.json`），本機裝有 Camoufox 者另與其比對。已知不收而抓取一頁時用不到者 6 項、缺少之必要欄位 1 項，各附理由 |
+| 比對結果 | 1.60.0、1.63.0 可用，profile 內含 localStorage 者亦可還原；1.64.0 還原該種 profile 時失敗（帳本三〈Camofox 階所用之驅動不收之功能〉）；1.65.0～1.66.1 會多送該階用得到之欄位，不可升至該範圍（以真 Camoufox 135.0.1 實測：前三者與 1.65.2、1.66.1） |
+| 測試 | `api-camofoxDriver`（11 案，其中 2 案須 `WFETCHWEB_TEST_CAMOFOX=1`）、`unit-camofoxDriverProtocol`（8 案） |
+
 ## 禁止升級至有頭階（`opt.allowHeaded`，帳本 R-ALLOW-HEADED；2026-12-09，排程第 1049 項、Gitea #324）
 
 | 項目 | 現況 |
@@ -77,7 +89,7 @@
 | 名稱查不到 | 呼叫端給定之起點查詢逾時者，curl 階由 curl 自行查詢（不釘住、其後設限）；明確查無此名者失敗。查不到仍會續行者至多等 3 秒，單次嘗試內同一主機名不重查；查得者一律重查 |
 | `198.18.0.0/15` | 由 DNS 查得者不算內網（透明代理之 fake-ip）；網址直接寫者仍算 |
 | `finalUrl` | 一律不含帳密（`src/dropUrlAuth.mjs`）；curl 階無轉址者為輸入原樣 |
-| 已知限制 | 瀏覽器各階不檢查途中轉址與子資源；經代理而本機查不到名稱者、起點查詢逾時者只判字面；DNS 混有內網與公開位址者，curl 階於無轉址時通過、有轉址時擋下，瀏覽器各階一律擋下；大量並行時之名稱查詢受 `UV_THREADPOOL_SIZE` 限制；相依之 Playwright 為 1.65.0～1.66.0 時 Camofox 階無法使用（帳本三） |
+| 已知限制 | 瀏覽器各階不檢查途中轉址與子資源；經代理而本機查不到名稱者、起點查詢逾時者只判字面；DNS 混有內網與公開位址者，curl 階於無轉址時通過、有轉址時擋下，瀏覽器各階一律擋下；大量並行時之名稱查詢受 `UV_THREADPOOL_SIZE` 限制（帳本三） |
 | 標題與文字 | 標題只經 `getHtmlTitleText`、剝站名只經 `extractHtmlTitle`、片段轉純文字只經 `htmlToText`、去除註解與 script、style 只經 `dropNonText`；可見字數不計格式字元；對整份內容之比對皆為線性，逐站量測於 `unit-linearScan` |
 | meta refresh | 不在 `<noscript>` 內且延遲不超過 10 秒者判為 `redirect`；其餘只在幾乎無正文時判；註解內者不計。內建判識器 19 條 |
 | 失敗歸因與選項 | `launchCode`（本機起不了瀏覽器或 server；Camofox server 起得來而其瀏覽器起不來者無此欄，`message` 以 `tab creation failed` 起首）；curl 階收過狀態碼之失敗結果一律帶 `httpCode`；確定性之啟動拒絕只嘗試 1 次（`isFatalLaunchCode`）；`opt.headers`（只及於 curl 階，只送往與起點同來源之各跳） |
@@ -97,8 +109,13 @@
 
 ## 最近一次驗證
 
+- 2026-12-26（晚於 1.0.103，發布前；node v26.15.1、`wsemi` 1.9.127）：全套（`npm test`，經測試鎖）**1207 passing／4 pending／0 failing**；pending 為須明示開啟之實測 2 案與 `unit-fetchWebByCamofox` 之環境相依 2 案。須起真 camofox server 之 7 案與 `api-fetchWebByCamofoxFlow` 皆已跑到。
+  前一次全套有 1 案失敗：`unit-linearScan` 以經過時間 1 秒判定，全機滿載時線性者亦逾時；已確認掃描時間與長度成正比、與 1.0.103 相當，改量 CPU 時間、上限 10 秒，三種超線性之改法皆轉紅。
+- 2026-12-25（晚於 1.0.103，Camofox 階之專用驅動，固定於 1.63.0）：單跑受影響之 23 檔，node v26.15.1 合計 **422 passing／11 pending／0 failing**；pending 為以 `CI=true` 略過而須起真 camofox server 者 7 案、須明示開啟之實測 2 案、`unit-fetchWebByCamofox` 之環境相依 2 案。node v24.24.0 單跑 `api-camofoxDriver`、`unit-camofoxDriverProtocol` 亦皆過。
+  以真 Camoufox 135.0.1（無頭）只抓本機頁面：抓取一頁成功；還原含 localStorage 之 profile 成功且頁面讀得到所存之值，惟該次把單次請求之上限由 15 秒放寬為 90 秒（開分頁費時 16.8 秒），照套件之 15 秒上限時因機器忙碌三次皆逾時（回饋第 37、41 列）；1.64.0 還原同一種 profile 時開分頁即被拒。
+  程式各項逐項改回皆使對應之案轉紅；三處版本一併改為 1.64.0、1.65.0、1.65.2、1.66.0、1.66.1 者皆使升版守門轉紅。
+  打包與 JSDoc 各試產一次於暫存夾，無錯誤；試產之 dist 置於他處而以假 server 驗，攤平與 pnpm 佈局皆取得專用版本。`dist/`、`docs/` 未更新。
 - 2026-12-24（晚於 1.0.102，審查後之修正；node v26.15.1）：單跑受影響之 50 個測試檔，合計 **974 passing／9 pending／0 failing**；pending 皆為須起 camofox server 者（該次以 `CI=true` 略過 7 案，另 2 案同前）。curl 相關之 3 檔以 curl 8.18.0、8.23.0 各跑一次皆過。49 項逐項改回皆使對應之案轉紅。
-  **待辦：修正後尚未跑全套**；未跑者 16 檔：需瀏覽器之 5 檔、`api-fetchWebByCamofoxFlow`，與未受影響之 10 檔。
 - 2026-12-24（同上，審查前；`wsemi` 1.9.125、`jsdom` 31.3.0）：全套（`mocha --parallel test/*.test.mjs`，經測試鎖）**1136 passing／2 pending／0 failing**；pending 同前（camofox 環境相依 2 案）。紅案皆於修前之 `src` 上轉紅。
   打包與 JSDoc 各試產一次於暫存夾，無錯誤；`dist/`、`docs/` 未更新。
   **待辦：改動行之機械變異尚未跑完**（帳本 R-ADDR-GUARD、R-TITLE-TEXT、R-LINEAR-SCAN 所涉各檔），1,461 個中跑了 478 個；已跑部分之存活者皆已補案或列為等價，補案尚未重跑證實。全套之後另加位址向量 12 列與可見文字 7 列（只動測試檔），下次跑全套時一併驗證。

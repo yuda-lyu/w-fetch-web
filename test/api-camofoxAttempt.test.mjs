@@ -42,6 +42,7 @@ let runAttempt = async (mode, cfg = {}) => {
     try {
         return await runCamofoxAttempt('http://127.0.0.1:1/page', {
             camofoxServer: FP_SERVER,
+            nodeArgs: [],
             port: await freePort(),
             serverStartTimeoutMs: 15000,
             snapshotRetries: 0,

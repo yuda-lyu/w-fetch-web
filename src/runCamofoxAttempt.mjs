@@ -266,6 +266,7 @@ async function _runSession(base, url, cfg, guard) {
  * @param {Object} [cfg.opt={}] 輸入呼叫端之設定物件，供位址檢查讀取(見addressGuard)，預設{}
  * @param {Integer} [cfg.navTimeout=15000] 輸入起server前後查詢主機名之最長等待毫秒整數，預設15000
  * @param {String} cfg.camofoxServer 輸入Camofox server之server.js絕對路徑字串
+ * @param {Array} cfg.nodeArgs 輸入起server時置於server.js之前之node參數字串陣列，由resolveCamofoxDriver取得(使server改用專用驅動)，不需者須明給空陣列
  * @param {Integer} cfg.port 輸入server監聽埠號整數
  * @param {Integer} cfg.serverStartTimeoutMs 輸入等待server就緒最長毫秒整數
  * @param {Integer} cfg.snapshotRetries 輸入snapshot內容不足時之重取次數整數
@@ -291,7 +292,7 @@ async function runCamofoxAttempt(url, cfg) {
 
         //啟動Camofox server, cwd須為套件目錄, 其camofox.config.json等設定由該處讀取
         //非Windows沿用detached使server自成行程群組, 本行程之終端訊號不直接波及它; 清理時走訪其子孫(見killProcessTree)
-        serverProc = spawn('node', [cfg.camofoxServer], {
+        serverProc = spawn('node', [...cfg.nodeArgs, cfg.camofoxServer], {
             cwd: dirname(cfg.camofoxServer),
             stdio: ['ignore', 'pipe', 'pipe'],
             env,

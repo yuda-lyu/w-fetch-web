@@ -10,15 +10,16 @@ import { defaultAdapters } from '../src/fetchWeb.mjs'
 
 //對整份網頁內容作比對之各站點, 處理時間須與輸入長度成正比: 比對皆為同步執行, 超線性者會停住呼叫端之行程
 //
-//時限1秒為絕對值而非比值: 線性者於此量級只需數十毫秒, 平方以上者以分鐘計, 兩者相差數個數量級,
-//不因執行環境之快慢而誤判
+//上限10秒為絕對值而非比值: 線性者於此量級至多約1.5秒(機器滿載時量得), 平方以上者以分鐘計, 兩者相差兩個數量級
+//量的是本行程所用之CPU時間而非經過時間: 他程式搶占CPU時經過時間隨之變長, 線性者亦會誤判
 
 
-let LIMIT_MS = 1000
+let LIMIT_MS = 10000
 let timed = (fn) => {
-    let t0 = performance.now()
+    let t0 = process.cpuUsage()
     fn()
-    return performance.now() - t0
+    let { user, system } = process.cpuUsage(t0)
+    return (user + system) / 1000
 }
 
 
@@ -46,7 +47,7 @@ describe('掃描時間與輸入長度成正比', function() {
     this.timeout(300000)
 
     for (let [name, fn, pieces] of SITES) {
-        it(`${name}: 各片段重複, 1秒內完成`, function() {
+        it(`${name}: 各片段重複, CPU時間不逾上限`, function() {
             let slow = []
             for (let v of pieces) {
 
@@ -54,10 +55,6 @@ describe('掃描時間與輸入長度成正比', function() {
                 let html = v.repeat(Math.ceil(N / Math.max(1, v.split('<').length - 1)))
                 let ms = timed(() => fn(html))
 
-                //單次超時可能來自執行環境之暫時停頓, 重量一次取較小者
-                if (ms > LIMIT_MS) {
-                    ms = Math.min(ms, timed(() => fn(html)))
-                }
                 if (ms > LIMIT_MS) {
                     slow.push([v, Math.round(ms)])
                 }
@@ -73,9 +70,6 @@ describe('掃描時間與輸入長度成正比', function() {
             for (let outer of [990, 20000]) {
                 let html = '<div>'.repeat(outer) + v.repeat(N * 0.75)
                 let ms = timed(() => estimateNesting(html, Infinity))
-                if (ms > LIMIT_MS) {
-                    ms = Math.min(ms, timed(() => estimateNesting(html, Infinity)))
-                }
                 if (ms > LIMIT_MS) {
                     slow.push([v, outer, Math.round(ms)])
                 }
