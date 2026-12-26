@@ -68,6 +68,7 @@ Concurrency:
 Camofox server environment (`fetchWebByCamofox`起server時之環境變數):
 - **當機回報預設關閉**：`@askjo/camofox-browser`預設開啟當機回報(server當機時把錯誤報告送往其設定之回報端)，本套件起server時一律傳入`CAMOFOX_CRASH_REPORT_ENABLED=false`。只有**呼叫端行程**之環境變數`CAMOFOX_CRASH_REPORT_ENABLED`經`wsemi`之`cbol`判為`true`(去除前後空白後之小寫`true`；`TRUE`、`1`、`yes`皆不算)時才開啟，此時`CAMOFOX_CRASH_REPORT_URL`等相關變數照呼叫端行程所設原樣傳入server。本套件不改寫呼叫端自己之`process.env`。
 - **綁定位址預設`127.0.0.1`**：原本不指定而綁全部介面。現在傳入`CAMOFOX_BIND_HOST=127.0.0.1`，連線亦走`127.0.0.1`(不經`localhost`，以免同埠另有他人綁在`::1`時被帶走)；呼叫端行程已設`CAMOFOX_BIND_HOST`者(去除前後空白後非空)以該值傳入，不覆蓋，此時連線主機隨該位址：萬用位址(`0.0.0.0`、`::`、`[::]`)連`localhost`，IPv6位址字面自動加方括號(`::1`連`[::1]`)，其餘(`localhost`、具體IPv4位址、主機名)連該位址本身，使server綁在哪就連哪。
+- **單次請求之上限預設60秒**：該server自身對單次請求之上限為環境變數`HANDLER_TIMEOUT_MS`(毫秒)，未設時為30秒，先於本套件等待開分頁之60秒而回錯誤。呼叫端行程未設(或為空白)時，本套件傳入`HANDLER_TIMEOUT_MS=60000`；已設者原樣傳入。
 - 該套件之Sentry回報只在環境變數`SENTRY_DSN`有值時啟用；本套件不代設、不清除，呼叫端行程若設了即原樣傳入server。其餘環境變數亦原樣傳入。
 
 #### Functions:
@@ -191,8 +192,8 @@ await test()
 | `curl-error` | curl執行失敗（連線失敗、逾時、查不到主機名等） | 是（已自動重試；轉址超過20次、轉址至http與https以外、網址長到無法作為命令列引數者不重試） |
 | `playwright-error` | Playwright啟動、導航或取內容失敗 | 是（已自動重試；確定性之啟動拒絕除外，見〈launchCode〉） |
 | `camofox-not-found` | 未安裝`@askjo/camofox-browser`，或其專用之`playwright-core`未安裝、版本不符（`message`寫明是哪一項） | 否，須重新安裝 |
-| `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗，或推導之網址查不到主機名 | 是（已自動重試） |
-| `camofox-empty` | Camofox取得之snapshot確實無足量內容 | 否 |
+| `camofox-error` | Camofox server啟動、tab建立或snapshot傳輸失敗（含server回報錯誤、內容未能取完），或推導之網址查不到主機名 | 是（已自動重試） |
+| `camofox-empty` | Camofox取得之snapshot確實無足量內容（已於同一分頁內重取`snapshotRetries`次） | 否 |
 | `parse-error` | Readability或adapter之`parse`拋錯或回傳非法結果（含回傳值之欄位讀取拋錯），或頁面巢狀層數超過上限（`page nesting too deep`） | 否 |
 | `empty-content` | 解析出之正文未達最低字數 | 否 |
 | `adapter-error` | adapter之`match`拋錯，或adapter物件／`opt.adapters`陣列之欄位讀取拋錯（取值器、疊代器；`message`為固定詞彙如`invalid opt.adapters[0].match: must be a readable value`，不附取值器之錯誤文字）。顯性回報，不靜默改用預設解析器；發出請求前即回，`attempts`為空陣列 | 否，須修adapter |
@@ -239,7 +240,9 @@ await test()
 - 解析後之巢狀超過256層者不解析，回`parse-error`、`page nesting too deep`。版面並不複雜而含大量未關閉之行內標籤（如以`<i/>`書寫之圖示、漏寫`</span>`）者，因解析時層層相套而可能超過。須取得者以`parse:false`取原始`html`，或註冊adapter之`parse`。
 - curl階之網址（含轉址目標）以命令列引數傳遞：Windows上約逾3.2萬字元者起不了curl，回`curl-error`（`spawn ENAMETOOLONG`）且不重試。
 - Camofox階之`playwright-core`固定於1.63.0，不隨`w-playwright`升級；1.65.0至1.66.1會送出Camoufox（135.0.1）不收之欄位，不可用。1.63.0亦有少數功能如此（指定或變更viewport、錄製畫面等），該階抓取一頁時不會用到。
-- Camofox階以同一設定檔重複抓取，而其內已存有localStorage者，開分頁須先還原而較久；機器忙碌時可能每次皆逾單次請求之上限（15秒），重試後回`camofox-error`。
+- Camofox階以同一設定檔重複抓取，而其內已存有localStorage者，開分頁須先還原而較久。本套件等待開分頁至多60秒，並令Camofox server採同一上限（見〈Camofox server environment〉）；機器忙碌而逾60秒者，重試後回`camofox-error`。呼叫端行程自設環境變數`HANDLER_TIMEOUT_MS`者，以較小者為準。
+- Camofox階之內容至多取70段（約520萬字），逾者回`camofox-error`、`content not fully retrieved: more than 70 segments`。
+- Camofox階於Windows上，每次嘗試結束前另查兩次行程清單以清除遺留之瀏覽器行程，約多2秒。只清除本次server之瀏覽器於終止完成之前所開者；server於終止之前已自行結束（如當機）者，其遺留之瀏覽器行程不清除，須自行結束。Linux、macOS無此清除。
 
 #### Adapters:
 adapter用於覆寫特定站台之取得、判識與解析方式，形狀為`{id, match, fetch, parse, inspect, fallback}`。
@@ -445,6 +448,16 @@ srv.close()
 ```
 
 ## Breaking changes
+
+### 晚於1.0.104
+
+| 項目 | 原本 | 現在 | 安裝方須配合 |
+|---|---|---|---|
+| Camofox階之大頁面（snapshot逾80,000字） | 只取得開頭約74,800字、一列英文提示與末尾5,000字，仍回`success` | 逐段取完並拼回全文；未能取完者回`camofox-error`（可重試），`message`含`content not fully retrieved` | `snapshot`、`html`、`content`不再有80,000字之上限，有長度限制者自行截斷；`snapshotChars`之意義不變（全文字數） |
+| Camofox階等待開分頁 | 至多15秒，機器忙碌時每次皆逾時 | 至多60秒；單次嘗試之總時限不超過放寬前各步上限之和，用盡者不再送請求而回`camofox-error`（可重試） | 無 |
+| Camofox server單次請求之上限 | 隨`@askjo/camofox-browser`預設30秒 | 本套件起server時傳`HANDLER_TIMEOUT_MS=60000`；呼叫端行程已設者原樣傳入 | 無；要維持30秒者，於呼叫端行程設`HANDLER_TIMEOUT_MS=30000` |
+| `camofox-empty`之重試 | 依`maxRetries`重試，預設共嘗試6次 | 只嘗試1次 | 須再試者自行再次呼叫，或調高`snapshotRetries`、`snapshotWaitMs` |
+| Camofox server對snapshot之請求回錯誤或非JSON | `camofox-empty` | `camofox-error`（可重試）；最後一次未取得而先前只得不足量內容者亦同 | 以`reason`分支者留意 |
 
 ### 晚於1.0.102
 

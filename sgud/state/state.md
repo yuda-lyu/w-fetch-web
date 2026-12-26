@@ -7,7 +7,7 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.103（2026-12-25 核實；`package-lock.json` 相同）；本檔標「晚於 1.0.102」者為 1.0.103 起之改動，標「晚於 1.0.103」者尚未發布 |
+| `package.json` 版本 | 1.0.104（2026-12-26 核實）；本檔標「晚於 x.y.z」者為該版之後之改動 |
 | `wsemi` | `^1.9.127`（已安裝 1.9.127）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
 | 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.17`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
 | Camofox 階之驅動（晚於 1.0.103） | 自帶別名依賴 `playwright-core-camofox`（`npm:playwright-core@1.63.0`，精確版本），與 `w-playwright` 之版本無關（帳本 R-CAMOFOX-DRIVER） |
@@ -33,7 +33,7 @@
 | opt 讀取 | 一律經 `src/getOpt.mjs`（wsemi `getOptReader`；一般物件、自有屬性、讀取拋錯視為未給；埠號 1～65535）；轉傳用 `copyOpt`（帳本 R-OPT-READ） |
 | 入口「不 reject」 | 網址非字串以 `cstr`；`method` 只認自有鍵；判識器 `message` 拋錯保留命中判定；Camofox `spawn` 失敗回 `camofox-error` |
 | 診斷與對外訊息 | 含憑證之路徑遮罩（`src/errText.mjs`＋`maskDiagText`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
-| Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
+| Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗；遺留之瀏覽器行程另以 `execProcessList` 查得後終止）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
 | 其他改用 wsemi | `pmRetry`（`withRetry`）、`htmlEncode` `onlySymbols`（`src/escHtml.mjs`）、`htmlDecode`（`src/htmlToText.mjs`、`getHtmlTitleText.mjs`）、`j2o`、`cint`、`randomRange`／`randomIntRange`、`iseobj` |
 | 測試 | `unit-optContract`、`unit-diagMask`、`unit-escapeContract`、`api-camofoxAttempt`（假 server 腳本 `test/tools/camofoxScriptServer.mjs`）、`unit-playwrightWiring`（假瀏覽器段）、`unit-runCamofoxAttempt`、`unit-withRetry`、`unit-getOpt` |
 | 已知缺口（未修，待裁示） | ①adapter 自報之 `message` 於結果不遮（只在印出時遮）；②百分比編碼之查詢參數名、`key=`／`sig=` 等不遮；③Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
@@ -45,8 +45,8 @@
 | 使用端掛點物件之讀取 | adapter 條目、`opt.adapters`／`opt.detectors` 陣列、判識器、`parse` 回傳值、`fetch`／抓取器回傳值之欄位，只在契約模組讀一次成快照（`adapterContract` 之 `readAdapter`／`readAdapterFlags`／`readAdapterList`／`normalizeParsed`、`detectorContract` 之 `readDetector`／`readDetectors`、`fetchContract` 之 `runFetchSafely`），下游只讀快照；函數欄以 `Reflect.apply(f, 使用端原物件, args)` 包裝 |
 | 讀取拋錯之去處 | adapter 或其陣列→`adapter-error`（固定詞彙、不發請求）；判識器→略過該項並警告；`parse` 回傳值→`parse-error`；`fetch` 回傳值→`adapter-fetch-error`；內建抓取器位置→`fetcher-error`；`fetchWeb` 不 reject |
 | 其他 | 判識器 `test` 回傳 Promise 者略過該項並警告；失敗 `message` 非字串者正規化；`meta.httpCode` 已傳入 `adapter.parse`；判識器 `message`／`test` 之 `this` 為使用端原物件（原為正規化複本） |
-| camofox server 環境 | 本套件起 server 時當機回報預設關（`CAMOFOX_CRASH_REPORT_ENABLED=false`；呼叫端行程之同名變數經 wsemi `cbol` 判為 `true` 才傳 `true`）；綁定位址預設 `127.0.0.1`（呼叫端已設 `CAMOFOX_BIND_HOST` 者以該值傳）；連線主機隨綁定位址（`buildBaseUrl`：預設連 `127.0.0.1`、萬用位址連 `localhost`、IPv6 字面加方括號、其餘連該位址）；不改寫呼叫端 `process.env` |
-| 測試 | `unit-hookNoReject`（54 案）、`unit-adapterContract`（60）／`unit-detectorContract`（56）／`unit-findAdapter`（41）／`unit-fetchContract`（35，契約模組）、`unit-hookReadOwner`（19 案，結構守門）、`api-camofoxAttempt`（23 案，假 server 子行程回報實收環境）；工具 `test/tools/hostile.mjs`（取值器替身）；手寫變異 M1–M20（M9c 為備援，單獨移除存活，成對移除 M9e 即紅）；機械變異（mutcheck）src 八檔 369 項殺 360、餘 8 等價與 1 同步懸置，`runCamofoxAttempt.mjs` 43 項全殺 |
+| camofox server 環境 | 本套件起 server 時當機回報預設關（`CAMOFOX_CRASH_REPORT_ENABLED=false`；呼叫端行程之同名變數經 wsemi `cbol` 判為 `true` 才傳 `true`）；綁定位址預設 `127.0.0.1`（呼叫端已設 `CAMOFOX_BIND_HOST` 者以該值傳）；連線主機隨綁定位址（`buildBaseUrl`：預設連 `127.0.0.1`、萬用位址連 `localhost`、IPv6 字面加方括號、其餘連該位址）；單次請求之上限預設 60 秒（晚於 1.0.104；呼叫端已設 `HANDLER_TIMEOUT_MS` 者以該值傳）；不改寫呼叫端 `process.env` |
+| 測試 | `unit-hookNoReject`（54 案）、`unit-adapterContract`（60）／`unit-detectorContract`（56）／`unit-findAdapter`（41）／`unit-fetchContract`（35，契約模組）、`unit-hookReadOwner`（19 案，結構守門）、`api-camofoxAttempt`（25 案，假 server 子行程回報實收環境）；工具 `test/tools/hostile.mjs`（取值器替身）；手寫變異 M1–M20（M9c 為備援，單獨移除存活，成對移除 M9e 即紅）；機械變異（mutcheck）src 八檔 369 項殺 360、餘 8 等價與 1 同步懸置，`runCamofoxAttempt.mjs` 43 項全殺 |
 | 範圍外（已知未修） | `getOptArr` 把「整個已撤銷之 Proxy 作為 `opt.adapters`／`opt.detectors`」視為未給（R-OPT-READ 之既有語意）；`isValidAdapter`／`isValidDetector`／`normalizeDetector` 保留為對外 API，下游不再呼叫 |
 
 ## Camofox 階之專用驅動（2026-12-25，晚於 1.0.103；帳本 R-CAMOFOX-DRIVER）
@@ -59,6 +59,16 @@
 | 升版守門 | `test/unit-camofoxDriverProtocol.test.mjs`：靜態比對別名版本所送之方法與欄位是否為 Camoufox 135.0.1 所收（固定之參數表 `test/tools/camoufoxProtocol-135.0.1.json`），本機裝有 Camoufox 者另與其比對。已知不收而抓取一頁時用不到者 6 項、缺少之必要欄位 1 項，各附理由 |
 | 比對結果 | 1.60.0、1.63.0 可用，profile 內含 localStorage 者亦可還原；1.64.0 還原該種 profile 時失敗（帳本三〈Camofox 階所用之驅動不收之功能〉）；1.65.0～1.66.1 會多送該階用得到之欄位，不可升至該範圍（以真 Camoufox 135.0.1 實測：前三者與 1.65.2、1.66.1） |
 | 測試 | `api-camofoxDriver`（11 案，其中 2 案須 `WFETCHWEB_TEST_CAMOFOX=1`）、`unit-camofoxDriverProtocol`（8 案） |
+
+## Camofox 階之分段取完、時限與遺留行程（fw1628，2026-12-26，晚於 1.0.104；帳本 R-CAMOFOX-WHOLE）
+
+| 項目 | 現況 |
+|---|---|
+| 大頁面 | 逾 80,000 字之 snapshot 逐段取完並拼回（`src/joinSnapshot.mjs`），至多 70 段；各段須與由總字數推得之該段逐字相符，末尾與第一段者比對；頁面於取用期間改變者由第一段重取一次；未取完者 `camofox-error`、可重試，不回傳部分內容。不分段者亦核對字數與 `truncated` |
+| 時限 | 建立分頁 60 秒、其餘請求 15 秒；單次嘗試之總時限為放寬前各步上限之和（`_getTotalMs`），用盡後不再送請求。server 自身之 30 秒上限由本套件代設為 60 秒（`HANDLER_TIMEOUT_MS`；帳本 R-CAMOFOX-ENV 之 3） |
+| 失敗歸因 | `camofox-empty` 只用於確有取得 snapshot 而字數不足者，`retryable: false`；沒有取得 snapshot 者為 `camofox-error`，可重試 |
+| 遺留行程 | 只在 Windows：終止行程樹之後再查一次，只終止本次 server 之瀏覽器所遺留者，且起始時刻不晚於終止行程樹返回之時刻（`src/camofoxOrphans.mjs`）；每次嘗試約多 2 秒。server 已自行結束者不終止任何行程，其瀏覽器行程不另清理。Linux、macOS 未做亦未驗 |
+| 測試 | `unit-joinSnapshot`（13 案）、`unit-camofoxOrphans`（23 案）、`api-camofoxSession`（33 案）、`api-fetchWebByCamofoxFlow`（10 案，重試次數） |
 
 ## 禁止升級至有頭階（`opt.allowHeaded`，帳本 R-ALLOW-HEADED；2026-12-09，排程第 1049 項、Gitea #324）
 
@@ -109,10 +119,14 @@
 
 ## 最近一次驗證
 
+- 2026-12-26（晚於 1.0.104，外審後之末輪修正；node v26.15.1、`wsemi` 1.9.127）：全套（`npm test`，經測試鎖）**1279 passing／4 pending／0 failing**；pending 名單同前一次。`api-camofoxSession` 另連跑 3 次皆 33 案全過。
+  分段拼接以已安裝之 `windowSnapshot` 為對照，隨機 1,500 種字數（1 至 98 萬字，內容含代理對、自帶提示列字樣者）逐字相同，隨機取一段刪去一字者皆回 `null`；不逾 80,000 字之 10 種情形，改前改後之結果與請求次數相同，只有字數不足者多帶 `retryable: false`。逐點改回 38 處（其中 3 處於兩層測試各驗一次，共 41 次）皆轉紅。以真 Camoufox（無頭）只抓本機頁面：20 段與 4,200 段之頁面皆取得全部段落，跑前跑後 `camoufox.exe` 之行程數相同。打包與 JSDoc 各試產一次於暫存夾，無錯誤；`dist/`、`docs/` 未更新。
+- 2026-12-26（晚於 1.0.104，fw1628；node v26.15.1、`wsemi` 1.9.127）：全套（`npm test`，經測試鎖）**1259 passing／4 pending／0 failing**；pending 名單同前一次，其中須明示開啟之實測 2 案另以 `WFETCHWEB_TEST_CAMOFOX=1` 單跑 `api-camofoxDriver`，12 案皆過。
+  以真 Camoufox（無頭）只抓本機頁面：4,200 段之頁面取得全部段落，與 curl、Playwright 無頭階相同；不逾 80,000 字之三種頁面，改前改後逐欄相同。改動行之機械變異存活者皆已補案（重跑轉為被殺）或列為等價；補案為全套之後在 `unit-joinSnapshot`、`unit-camofoxOrphans` 各加一句斷言，該兩檔另跑 27 案皆過。打包與 JSDoc 各試產一次於暫存夾，無錯誤；`dist/`、`docs/` 未更新。
 - 2026-12-26（晚於 1.0.103，發布前；node v26.15.1、`wsemi` 1.9.127）：全套（`npm test`，經測試鎖）**1207 passing／4 pending／0 failing**；pending 為須明示開啟之實測 2 案與 `unit-fetchWebByCamofox` 之環境相依 2 案。須起真 camofox server 之 7 案與 `api-fetchWebByCamofoxFlow` 皆已跑到。
   前一次全套有 1 案失敗：`unit-linearScan` 以經過時間 1 秒判定，全機滿載時線性者亦逾時；已確認掃描時間與長度成正比、與 1.0.103 相當，改量 CPU 時間、上限 10 秒，三種超線性之改法皆轉紅。
 - 2026-12-25（晚於 1.0.103，Camofox 階之專用驅動，固定於 1.63.0）：單跑受影響之 23 檔，node v26.15.1 合計 **422 passing／11 pending／0 failing**；pending 為以 `CI=true` 略過而須起真 camofox server 者 7 案、須明示開啟之實測 2 案、`unit-fetchWebByCamofox` 之環境相依 2 案。node v24.24.0 單跑 `api-camofoxDriver`、`unit-camofoxDriverProtocol` 亦皆過。
-  以真 Camoufox 135.0.1（無頭）只抓本機頁面：抓取一頁成功；還原含 localStorage 之 profile 成功且頁面讀得到所存之值，惟該次把單次請求之上限由 15 秒放寬為 90 秒（開分頁費時 16.8 秒），照套件之 15 秒上限時因機器忙碌三次皆逾時（回饋第 37、41 列）；1.64.0 還原同一種 profile 時開分頁即被拒。
+  以真 Camoufox 135.0.1（無頭）只抓本機頁面：抓取一頁成功；還原含 localStorage 之 profile 成功且頁面讀得到所存之值，惟該次把單次請求之上限放寬為 90 秒（開分頁費時 16.8 秒；當時之上限 15 秒不足，已改，見回饋 #43）；1.64.0 還原同一種 profile 時開分頁即被拒。
   程式各項逐項改回皆使對應之案轉紅；三處版本一併改為 1.64.0、1.65.0、1.65.2、1.66.0、1.66.1 者皆使升版守門轉紅。
   打包與 JSDoc 各試產一次於暫存夾，無錯誤；試產之 dist 置於他處而以假 server 驗，攤平與 pnpm 佈局皆取得專用版本。`dist/`、`docs/` 未更新。
 - 2026-12-24（晚於 1.0.102，審查後之修正；node v26.15.1）：單跑受影響之 50 個測試檔，合計 **974 passing／9 pending／0 failing**；pending 皆為須起 camofox server 者（該次以 `CI=true` 略過 7 案，另 2 案同前）。curl 相關之 3 檔以 curl 8.18.0、8.23.0 各跑一次皆過。49 項逐項改回皆使對應之案轉紅。

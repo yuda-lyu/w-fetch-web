@@ -27,25 +27,31 @@ let SNAPSHOT_MIN_CHARS = 50
  * 確認專用之playwright-core（別名依賴playwright-core-camofox）已安裝且版本相符；
  * spawn `node --import <掛鉤檔> <server.js>` 啟動Camofox server，使其改用該專用版本；
  * POST /tabs 建立tab；
- * GET /tabs/:id/snapshot 取accessibility snapshot(含內部重試)；
+ * GET /tabs/:id/snapshot 取accessibility snapshot(含內部重試)，逾80,000字者依server之分段逐段取完並拼回原文；
  * DELETE /tabs/:id 關閉tab；
- * 殺整棵server進程樹(經wsemi之execProcessKillPid：Windows以taskkill /T /F且不開視窗，Linux／macOS以ps列舉子孫後逐一SIGKILL)
+ * 殺整棵server進程樹(經wsemi之execProcessKillPid：Windows以taskkill /T /F且不開視窗，Linux／macOS以ps列舉子孫後逐一SIGKILL)；
+ * Windows上另終止其後才發現之遺留瀏覽器行程(只限本次server之瀏覽器所開者，不影響他人之同名行程)
  *
- * 對server之每次HTTP請求皆有15秒硬上限，逾時即abort，不因server無回應而永久等待；
+ * 對server之每次HTTP請求皆有硬上限，逾時即abort，不因server無回應而永久等待：建立分頁60秒(首個分頁須等瀏覽器開好)，其餘15秒；
+ * 單次嘗試另有總時限，不超過放寬前各步上限之和(建立分頁以15秒計，由serverStartTimeoutMs、snapshotRetries、snapshotWaitMs、navigationTimeoutMs推得)，用盡者不再送請求；
  * 單次嘗試之server啟動與清理皆由runCamofoxAttempt完成，故重試退避期間不會佔用該埠
+ *
+ * 內容未能取完者(任一段取不到、頁面於取用期間一再改變、逾70段即約520萬字)為'camofox-error'而可重試，
+ * message以'camofox snapshot incomplete, content not fully retrieved'起首，不回傳只有一部分之內容
  *
  * 專用之playwright-core：新版Playwright會多送Camoufox不收之協定欄位，故本階不使用依賴樹中由w-playwright決定版本者，
  * 而自帶一份；改換只發生於camofox server之行程內，不影響兩個Playwright階與呼叫端之行程，呼叫端已設之NODE_OPTIONS照常生效。
  * 細節見resolveCamofoxDriver與camofoxDriverHook
  *
  * 起server時之環境變數：當機回報預設關閉(傳CAMOFOX_CRASH_REPORT_ENABLED=false；只有呼叫端行程之同名環境變數為true時才開啟)，
- * 綁定位址預設127.0.0.1(呼叫端行程已設CAMOFOX_BIND_HOST者原樣傳入)，其餘環境變數原樣傳入；細節見runCamofoxAttempt之buildServerEnv
+ * 綁定位址預設127.0.0.1(呼叫端行程已設CAMOFOX_BIND_HOST者原樣傳入)，
+ * server單次請求之上限預設60秒(傳HANDLER_TIMEOUT_MS=60000，呼叫端行程已設者原樣傳入)，其餘環境變數原樣傳入；細節見runCamofoxAttempt之buildServerEnv
  *
  * 該套件之server.js無任何export且於top-level即無條件listen，故只能spawn為子行程執行，
  * 不可直接import；解析不到安裝位置，或專用之playwright-core未安裝、版本不符時，回傳reason='camofox-not-found'且不起server。
  *
- * 失敗歸因分四種：'camofox-not-found'為未安裝（含專用之playwright-core版本不符）、'camofox-empty'為頁面確實無足量內容（重試無益）、
- * 'camofox-error'為server啟動失敗、tab建立失敗、snapshot傳輸失敗或推導而來之網址查不到名稱（可重試）、
+ * 失敗歸因分四種：'camofox-not-found'為未安裝（含專用之playwright-core版本不符）、'camofox-empty'為頁面確實無足量內容（重試無益，不重試）、
+ * 'camofox-error'為server啟動失敗、tab建立失敗、snapshot傳輸失敗(含server回報錯誤)或未取完、推導而來之網址查不到名稱（可重試）、
  * 'internal-address'為推導而來之網址指向內網或公開網址轉到內網（不重試，規則見addressGuard）
  *
  * **同一埠號同時只能有一個抓取在進行，本函數不可並行呼叫。**

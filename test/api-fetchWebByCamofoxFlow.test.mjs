@@ -17,18 +17,18 @@ import { isCI, camofoxInstalled } from './tools/env.mjs'
 
 let URL_T = 'https://mp.weixin.qq.com/s/abcdef'
 
-//足量snapshot: totalChars須大於200方視為足夠
+//足量snapshot: totalChars須大於200方視為足夠, 並須等於snapshot之字數(同真server)
 let snapOk = {
     totalChars: 1200,
     snapshot: [
         '- heading "流動性溢價的真相" [level=1]',
         '- paragraph: 本週市場焦點在於私募信貸的流動性折價，多家機構重新評估其估值模型。',
         '- paragraph: 分析師指出，流動性溢價只有在不需要流動性時才成立，這是一個結構性的矛盾。',
-    ].join('\n'),
+    ].join('\n').padEnd(1200, '。'),
 }
 
 //內容不足之snapshot
-let snapThin = { totalChars: 30, snapshot: '- paragraph: 短' }
+let snapThin = { totalChars: 14, snapshot: '- paragraph: 短' }
 
 
 describe('fetchWebByCamofox完整流程(假server)', function() {
@@ -104,6 +104,23 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
             })
             let r = [t.status, t.reason, includes(t.message, 'snapshot empty')]
             let rr = ['error', 'camofox-empty', true]
+            assert.strict.deepEqual(r, rr)
+        })
+    })
+
+    it('snapshot確實不足者重試無益, 只嘗試1次而不依maxRetries重試', async function() {
+        this.timeout(120000)
+        await withCamofoxFake({ snapshots: [snapThin] }, async (fake) => {
+            let t = await fetchWebByCamofox(URL_T, {
+                _lookup,
+                port: fake.port,
+                maxRetries: 1,
+                serverStartTimeoutMs: 10000,
+                snapshotRetries: 1,
+                snapshotWaitMs: 50,
+            })
+            let r = [t.reason, t.attempts, fake.requests.filter((s) => s === 'POST /tabs').length, fake.requests.filter((s) => includes(s, '/snapshot')).length]
+            let rr = ['camofox-empty', 1, 1, 2]
             assert.strict.deepEqual(r, rr)
         })
     })

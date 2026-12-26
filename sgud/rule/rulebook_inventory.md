@@ -13,8 +13,9 @@
 | 抓取方法數 | `grep -c "^let METHOD_" src/constants.mjs` 減 1（`METHOD_AUTO` 為輸入選項非方法名） | 5（含 `adapter`） |
 | 使用端擴充點之錯誤邊界 | `ls src/*Contract.mjs` | 3：`adapterContract`／`detectorContract`／`fetchContract` |
 | 掛點物件只在契約模組讀取（R-HOOK-READ） | `npx mocha --no-parallel test/unit-hookReadOwner.test.mjs`（含掃描器自測）；`rg -n "\b(isValidAdapter\|isValidDetector\|normalizeDetector\|isearr)\b" src --glob '!adapterContract.mjs' --glob '!detectorContract.mjs'`（扣註解後須 0） | 選項鍵 `'adapters'`／`'detectors'` 讀取站點 3（`fetchWeb` 1、`inspectHtml` 1、`runPlan` 1〔只轉交〕）；`runFetchSafely(` 2（`runPlan`）；`adapter.parse(` 1（`parseArticle`，回傳值只交 `normalizeParsed`）；`isearr` 於 `src` 為 0 |
-| Camofox server 環境預設（R-CAMOFOX-ENV） | `rg -n "spawn\(" src`；`npx mocha --no-parallel test/api-camofoxAttempt.test.mjs` | 起第三方 server 之站點 1（`runCamofoxAttempt.mjs` 之 `spawn('node', [...cfg.nodeArgs, cfg.camofoxServer])`），環境一律經 `buildServerEnv`；api-camofoxAttempt 23 案 |
+| Camofox server 環境預設（R-CAMOFOX-ENV） | `rg -n "spawn\(" src`；`npx mocha --no-parallel test/api-camofoxAttempt.test.mjs` | 起第三方 server 之站點 1（`runCamofoxAttempt.mjs` 之 `spawn('node', [...cfg.nodeArgs, cfg.camofoxServer])`），環境一律經 `buildServerEnv`；api-camofoxAttempt 25 案 |
 | Camofox 階之專用驅動（R-CAMOFOX-DRIVER） | `rg -n "nodeArgs\|camofoxDriverHook\|playwright-core-camofox" src package.json`；`npx mocha --no-parallel test/unit-camofoxDriverProtocol.test.mjs test/api-camofoxDriver.test.mjs` | 版本 1.63.0；取得 1（`fetchWebByCamofox`）、使用 1（`runCamofoxAttempt`）；匯入掛鉤檔者 0；掛鉤檔所匯入之非 Node 內建模組 0。已知不收而用不到之欄位 6、缺少之必要欄位 1 |
+| Camofox 階之請求與清理（R-CAMOFOX-WHOLE） | `rg -n "request\(\|_fetchTimeout\(" src/runCamofoxAttempt.mjs`；`rg -n "truncated at char" src`（扣註解）；`rg -n "deps\.\w+ \|\| execProcess" src` | 請求 5 列：經 `request` 者 3、`request` 本體 1、就緒探測 1（另有 `_fetchTimeout` 本體 1 列）；提示列之字樣 1（`joinSnapshot`）；行程查詢 1、終止函數 1（皆在 `runCamofoxAttempt`） |
 | 盤點腳本自檢之有效性 | `npx mocha test/unit-auditSelfCheck.test.mjs` | 5 條全綠；**逐一移除每個 SOURCES 條目都必須被抓到** |
 | 失敗歸因數 | `node -e "import('./src/constants.mjs').then(m=>console.log(Object.keys(m.REASONS).length))"` | 25（2026-12-09 加 `headed-not-allowed`） |
 | `routeByUrl` 之 pattern 組數 | `grep -c "_PATTERNS = \[" src/routeByUrl.mjs` | 5 |

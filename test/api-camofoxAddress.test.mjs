@@ -31,8 +31,9 @@ let PUBLIC = async () => [{ address: '93.184.216.34', family: 4 }]
 let LOCAL = async () => [{ address: '10.0.0.1', family: 4 }]
 
 let TEXT = '- paragraph: ' + 'x'.repeat(300)
-let ok = (url) => ({ totalChars: 300, snapshot: TEXT, ...(url === undefined ? {} : { url }) })
-let thin = (url) => ({ totalChars: 10, snapshot: '- paragraph: a', ...(url === undefined ? {} : { url }) })
+let THIN = '- paragraph: a'
+let ok = (url) => ({ totalChars: TEXT.length, snapshot: TEXT, ...(url === undefined ? {} : { url }) })
+let thin = (url) => ({ totalChars: THIN.length, snapshot: THIN, ...(url === undefined ? {} : { url }) })
 
 
 let freePort = () => new Promise((resolve) => {

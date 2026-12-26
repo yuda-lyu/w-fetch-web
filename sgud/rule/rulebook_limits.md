@@ -23,6 +23,10 @@
 | 轉址目標過長者 curl 階失敗 | 網址以命令列引數傳遞，Windows 約逾 3.2 萬字元即起不了 curl；視為確定性失敗而不重試。改由標準輸入傳遞須與自訂標頭共用同一輸入，未有需求前不做（README〈已知限制〉） |
 | 大量未關閉之行內標籤層層相套者 | 剖析後即為深層巢狀，回 `parse-error`、`page nesting too deep`，即使版面並不複雜；256 層之上限不因此放寬。須取得者以 `parse:false` 取原始 HTML 或註冊 adapter 之 `parse`（README〈已知限制〉） |
 | Camofox 階所用之驅動不收之功能 | 固定之 1.63.0 有 6 項欄位 Camoufox 135.0.1 不收（清單與各自何時送出見 `unit-camofoxDriverProtocol` 之 `KNOWN`），server 抓取一頁時不經過。**不用 1.64.0**：它於攔截請求時多送 1 項不收之欄位，而 server 還原 profile 內含 localStorage 之狀態（`origins` 非空）須攔截請求，開分頁即失敗；1.63.0 可還原（皆為實測）。本套件取完即強制結束 server，不觸發其存檔；server 收到中斷訊號自行收尾時會存檔，故 profile 內可能留有此種狀態 |
+| 遺留瀏覽器行程之清理只在 Windows | Linux、macOS 於父行程結束後把子行程改掛他行程，無法以父行程認定；該處沿用終止前列舉子孫之作法 |
+| server 於終止之前已自行結束者，其遺留之瀏覽器行程不清理 | 其識別碼可能已由他行程重用，往下找到者不能認定為本次 server 所有（R-CAMOFOX-WHOLE 之 5）；各平台皆然 |
+| 終止行程樹期間，瀏覽器行程之識別碼已由他行程重用、該行程又開出他人之 camoufox 並結束者，仍會誤認 | 須全部發生於終止返回之前且兩次清單皆看不到重用者；行程清單無更多可資辨別之欄位。返回之後才發生者已排除 |
+| Camofox 階之後續段取自另一次擷取，而網址、總字數、末尾 5,000 字皆與第一段相同、只有中段不同者，看不出 | 回應沒有擷取之識別碼可核對。只在本次先前逾時之擷取於兩段之間才完成而換掉 server 之快照時發生（server 之擷取不排隊）；快照失效而由 server 重新擷取者回第一段，已由 `nextOffset` 與提示列擋下（R-CAMOFOX-WHOLE 之 2） |
 | `parse-error` 混用「parse 拋錯」與「回傳形狀錯誤」 | 後者（非物件、`success` 非布林）多為確定性程式錯，對任何 html 都一樣錯，卻與拋錯同樣續走階梯（`fallback` 預設下至多白走三次瀏覽器）。要區分須新增 reason 值（值域變更），複審 A 提出，**另案待決** |
 | `isValidAdapter` 接受 `{fetch: fn, parse: 'oops'}` | 只要求 fetch 與 parse 至少一個是函數；型別錯的另一個被靜默忽略（parseArticle 走 Readability、fetchWeb 不插 adapter 階）。屬「有 prop 卻無效」，複審 A 提出，**另案待決** |
 | `fallback` 對只有 parse 掛點之 adapter 無作用 | 沒有 fetch 掛點就沒有 adapter 階；其 parse 失敗恆續走（換抓取器可能得到不同 html）。已於 adapterContract／README 文件化並有測試釘住；要讓它生效屬新語意（「我的 parse 失敗時別再換爬法」），未有需求前不做 |

@@ -186,10 +186,10 @@ describe('runCamofoxAttempt之清理與行為(假server腳本)', function() {
     })
 
     it('useShowLog:false時snapshot重取訊息不輸出, 未給時照舊輸出', async function() {
-        let thin = { totalChars: 10, snapshot: '- paragraph: a' }
+        let thin = { totalChars: 14, snapshot: '- paragraph: a' }
         let off = await captureStderr(() => runAttempt({ snapshot: thin }, { snapshotRetries: 1, useShowLog: false }))
         let on = await captureStderr(() => runAttempt({ snapshot: thin }, { snapshotRetries: 1 }))
-        let r = [off.includes('[fetchWebByCamofox]'), on.includes('[fetchWebByCamofox] snapshot 1 only 10 chars')]
+        let r = [off.includes('[fetchWebByCamofox]'), on.includes('[fetchWebByCamofox] snapshot 1 only 14 chars')]
         let rr = [false, true]
         assert.strict.deepEqual(r, rr)
     })
@@ -213,7 +213,7 @@ describe('server環境之當機回報開關與綁定位址(假server腳本)', fu
     this.timeout(120000)
 
     //每案先存後刪相關環境變數(test/tools/env.mjs於匯入時已把回報開關設為'false', 不刪則修前亦綠), finally還原
-    let ENV_KEYS = ['CAMOFOX_CRASH_REPORT_ENABLED', 'camofox_crash_report_enabled', 'CAMOFOX_BIND_HOST', 'camofox_bind_host', 'camofox_port', 'WFW_ENV_PASS_PROBE']
+    let ENV_KEYS = ['CAMOFOX_CRASH_REPORT_ENABLED', 'camofox_crash_report_enabled', 'CAMOFOX_BIND_HOST', 'camofox_bind_host', 'camofox_port', 'HANDLER_TIMEOUT_MS', 'handler_timeout_ms', 'WFW_ENV_PASS_PROBE']
     let saved = null
 
     let stashEnv = () => {
@@ -350,6 +350,27 @@ describe('server環境之當機回報開關與綁定位址(假server腳本)', fu
         assert.strict.deepEqual(r, rr)
     })
 
+    it('呼叫端未設HANDLER_TIMEOUT_MS(或僅空白)時, server收到60000(同本套件建立分頁之上限); 已設者原樣傳', async function() {
+        let r = []
+        for (let [name, v] of [['unset', undefined], ['blank', '  '], ['user', '45000'], ['odd', ' abc ']]) {
+            if (v !== undefined) {
+                process.env.HANDLER_TIMEOUT_MS = v
+            }
+            r.push((await runEnv('handler-' + name)).got.handler)
+        }
+        assert.strict.deepEqual([r, process.env.HANDLER_TIMEOUT_MS], [['60000', '60000', '45000', ' abc '], ' abc '])
+    })
+
+    it('buildServerEnv(Windows): 以小寫名稱設HANDLER_TIMEOUT_MS者視為已設(只在win32斷言)', function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        process.env.handler_timeout_ms = '45000'
+        let env = camofoxAttempt.buildServerEnv(8123)
+        let r = Object.keys(env).filter((k) => k.toUpperCase() === 'HANDLER_TIMEOUT_MS').map((k) => env[k])
+        assert.strict.deepEqual(r, ['45000'])
+    })
+
     it('buildServerEnv(Windows): 以不同大小寫名稱設定者, 傳給server之環境各名稱只留一鍵且值為本套件所定(只在win32斷言)', function() {
         if (process.platform !== 'win32') {
             this.skip()
@@ -469,7 +490,7 @@ describe('fetchWebByCamofox之接線(假server)', function() {
             await withCamofoxFake({ failCreate: true }, async (fake) => {
                 await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: fake.port, maxRetries: 1, serverStartTimeoutMs: 10000, useShowLog: false })
             })
-            await withCamofoxFake({ snapshots: [{ totalChars: 10, snapshot: '- paragraph: a' }] }, async (fake) => {
+            await withCamofoxFake({ snapshots: [{ totalChars: 14, snapshot: '- paragraph: a' }] }, async (fake) => {
                 await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000, snapshotRetries: 1, snapshotWaitMs: 10, useShowLog: false })
             })
         })
@@ -481,7 +502,7 @@ describe('fetchWebByCamofox之接線(假server)', function() {
     it('超出埠號範圍之port視為未給, 改用預設埠19377', async function() {
 
         //假server綁在預設埠; port:70000若原樣使用, 連線網址無效而回camofox-error
-        await withCamofoxFake({ snapshots: [{ totalChars: 1200, snapshot: '- paragraph: ' + 'y'.repeat(300) }], port: 19377 }, async () => {
+        await withCamofoxFake({ snapshots: [{ totalChars: 313, snapshot: '- paragraph: ' + 'y'.repeat(300) }], port: 19377 }, async () => {
             let t = await fetchWebByCamofox('https://mp.weixin.qq.com/s/abc', { _lookup, port: 70000, maxRetries: 0, serverStartTimeoutMs: 3000, useShowLog: false })
             let r = [t.status, t.reason]
             let rr = ['success', undefined]
