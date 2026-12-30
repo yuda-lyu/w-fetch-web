@@ -32,6 +32,7 @@ describe('estimateVisibleText', function() {
             ['x</body><body>a', 'xa'],
             ['a<body', 'a<body'],
             ['<body>a<script>b', 'a'],
+            ['x<body></body>y', ''],
         ]
         let r = cases.map(([html]) => [html, estimateVisibleText(html)])
         assert.strict.deepEqual(r, cases)

@@ -28,6 +28,27 @@ let htmlStorage = htmlArticle.replace('</article>', `<p id="s">none</p>
 <script>document.getElementById('s').textContent = 'stored: ' + localStorage.getItem('k')</script>`)
 
 
+//正文位於shadow root之頁面(page.content()不含shadow root之內容)
+//文字與子元素並列、插槽轉放、表格與pre為真實元件頁常見之組成
+let htmlShadow = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Shadow Article</title></head>
+<body>
+<x-card><span slot="by">Slotted author</span></x-card>
+<script>
+document.querySelector('x-card').attachShadow({ mode: 'open' }).innerHTML =
+    '<style>p { color: red } .cap { display: block }</style>' +
+    '<h1>Shadow heading</h1>' +
+    '<p>Before <b>bold</b> middle <a href="#">link</a> after.</p>' +
+    '<p><slot name="by">no author</slot></p>' +
+    '<span class="cap">Block caption</span>' +
+    '<table><tr><td>k</td><td>v</td></tr></table>' +
+    '<pre>line 1\\n  line 2</pre>'
+</script>
+</body>
+</html>`
+
+
 //內容過短頁, 供斷言empty-response
 let htmlShort = 'hi'
 
@@ -110,6 +131,8 @@ let htmlCnChallenge = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>�
  * /cfmanaged 回200 Cloudflare managed challenge頁(僅frames之url命中, 有容器)；
  * /cfmanaged-nobox 回200同上但無容器；
  * /blank 回200 iframe內容頁；
+ * /shadow 回200正文位於shadow root之頁面；
+ * /bytes?hex=&type= 回200指定之位元組與內容型別；
  * /short 回200內容過短頁；
  * /challenge 回200 Cloudflare挑戰頁；
  * /nextdata 回200內嵌__NEXT_DATA__但可見文字極少之頁面；
@@ -152,6 +175,18 @@ function serverForTest() {
             }
             if (pathname === '/storage') {
                 send(200, htmlStorage)
+                return
+            }
+            if (pathname === '/shadow') {
+                send(200, htmlShadow)
+                return
+            }
+
+            //回傳指定之位元組與內容型別: hex為內容之十六進位, type未給者不送Content-Type
+            if (pathname === '/bytes') {
+                let q = new URL(req.url, 'http://127.0.0.1').searchParams
+                res.writeHead(200, q.has('type') ? { 'Content-Type': q.get('type') } : {})
+                res.end(Buffer.from(q.get('hex'), 'hex'))
                 return
             }
             if (pathname === '/short') {

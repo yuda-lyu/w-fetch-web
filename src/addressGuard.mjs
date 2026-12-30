@@ -86,7 +86,7 @@ function internalMessage(kind, url) {
 
 
 /**
- * 判斷本次抓取之網址是否為套件自行推導而來(由轉址服務之參數提取)
+ * 判斷本次抓取之網址是否為套件自行推導而來(轉址服務之參數所帶之目標、內建msn之內容API)
  *
  * @param {Object} opt 輸入設定物件
  * @returns {Boolean} 回傳判斷布林值

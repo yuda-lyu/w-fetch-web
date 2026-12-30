@@ -2,29 +2,57 @@ import isstr from 'wsemi/src/isstr.mjs'
 import escHtml from './escHtml.mjs'
 
 
-//「角色: 文字」之各角色、所轉成之標籤、文字之比對式; 後三者之文字可帶一層引號
-let RE_TEXT = /^(.+)$/
-let RE_QUOTED = /^"?(.+?)"?$/
+//「角色: 文字」之各角色、所轉成之標籤、文字是否可能外包一層引號
 let ROLES = [
-    ['paragraph', 'p', RE_TEXT],
-    ['listitem', 'li', RE_TEXT],
-    ['strong', 'strong', RE_QUOTED],
-    ['emphasis', 'em', RE_QUOTED],
-    ['text', 'span', RE_QUOTED],
+    ['paragraph', 'p', false],
+    ['listitem', 'li', false],
+    ['strong', 'strong', true],
+    ['emphasis', 'em', true],
+    ['text', 'span', true],
 ]
 
 
-//比對「角色: 文字」, 不符者回null; line須已去頭尾空白
-//先去掉冒號後之空白才比對, 不把\s*寫進比對式: 文字含.不接受之換行字元(\r、U+2028等)時整式必然失敗,
-//其時每少吃一格空白就重掃一次, 處理時間隨空白數平方成長
+//整段恰由一對同種引號包住者去除該層引號, 其餘原樣
+//
+//原本: 開頭與結尾之引號各自去除
+//為何不足: 文字自身之引號只在一端者(如 He said "yes"、'90年代)少掉一個字元, 兩端各屬不同引文者("a"與"b")亦同
+//現在: 首尾為同種引號、且其間沒有未跳脫之同種引號, 才視為外包之引號
+function _unquote(s) {
+    let q = s[0]
+    if (s.length < 2 || (q !== '"' && q !== '\'') || s[s.length - 1] !== q) {
+        return s
+    }
+    let inner = s.slice(1, -1)
+    for (let i = 0; i < inner.length; i++) {
+        if (inner[i] === '\\') {
+
+            //跳脫者連同其後一字元略過; 位於末尾者表示結尾之引號是文字
+            i += 1
+            if (i === inner.length) {
+                return s
+            }
+        }
+        else if (inner[i] === q) {
+            return s
+        }
+    }
+    return inner
+}
+
+
+//比對「角色: 文字」, 不符或文字為空者回null; line須已去頭尾空白
+//文字含.不接受之換行字元(\r、U+2028等)者亦為不符
 function _matchRole(line) {
     let hit = ROLES.find(([role]) => line.startsWith(role + ':'))
     if (!hit) {
         return null
     }
-    let [role, tag, re] = hit
-    let m = line.slice(role.length + 1).trimStart().match(re)
-    return m ? { tag, text: m[1] } : null
+    let [role, tag, isQuotable] = hit
+    let text = line.slice(role.length + 1).trimStart()
+    if (isQuotable) {
+        text = _unquote(text)
+    }
+    return /^.+$/.test(text) ? { tag, text } : null
 }
 
 
@@ -108,11 +136,11 @@ function snapshotToHtml(snapshot, pageTitle = '') {
             continue
         }
 
-        //純文字行
-        let plainText = trimmed.replace(/\[e\d+\]/g, '').replace(/^['"]|['"]$/g, '').trim()
+        //純文字行; 角色名稱之前可帶一個引號(整鍵含特殊字元時所加)
+        let plainText = _unquote(trimmed.replace(/\[e\d+\]/g, '').trim()).trim()
         if (
             plainText.length > 0 &&
-            !/^(link|img|heading|paragraph|listitem|strong|emphasis|text|option|button|banner|navigation|main|contentinfo|complementary|list)\b/.test(plainText)
+            !/^['"]?(link|img|heading|paragraph|listitem|strong|emphasis|text|option|button|banner|navigation|main|contentinfo|complementary|list)\b/.test(plainText)
         ) {
             htmlParts.push(`<p>${escHtml(plainText)}</p>`)
         }

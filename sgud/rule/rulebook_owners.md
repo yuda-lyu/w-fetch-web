@@ -14,7 +14,7 @@
 | 內容量閘門之適用範圍 | `src/inspectHtml.mjs` 之 `_isVolumeGated` | 單一判斷點；此前散在迴圈條件式內 |
 | 時間戳格式與取值時機 | `src/fetchedAt.mjs` | 兩種格式分屬兩個對外表面，統一任一邊皆為破壞性變更；本地時間取自 wsemi（R-DATE-WSEMI） |
 | adapter 契約 | `src/adapterContract.mjs` | 輸入形狀、輸出檢核、錯誤邊界、MIN_CONTENT 門檻；三個掛點（fetch／inspect／parse）各自獨立 |
-| 抓取端契約 | `src/fetchContract.mjs` | 抓取器之輸出檢核與錯誤邊界；對四個內建抓取器與 adapter 之 fetch 一視同仁 |
+| 抓取端契約 | `src/fetchContract.mjs` | 抓取器之輸出檢核與錯誤邊界；對四個內建抓取器與 adapter 之 fetch 一視同仁。`status` 之值域為 `success`、`error`、`skip`，其餘（含缺漏）為不合契約，不當成自稱失敗 |
 | 測試接縫（`opt._fetchers`）之取用規則 | `src/fetcherSeam.mjs` | 原寫在 `runPlan` 內；內建 msn adapter 之 fetch 亦經同一接縫呼叫 curl，故抽出，不在 adapter 內手寫第二份 |
 | msn 之網址比對與內容 API 端點 | `src/fetchMsn.mjs` | `defaultAdapters` 只登記 `{id, match, fetch, inspect, fallback}`；站台知識本體在此檔（已列入 `auditSiteRules` 之 SOURCES）。收 `ar-`（文章）與 `vi-`（影片，逐字稿），語系固定 en-us（11 種語系實測回應相同） |
 | 某階失敗後是否續走 | `src/runPlan.mjs` 之 `_mayEscalate` | 四個失敗出口皆諮詢此一函數；決定表以**出口**為鍵：guard 否、非 adapter 階 是、fetch 出口之契約錯誤 否、fetch 出口之 skip 是、其餘依 `wantsFallback`。此前只有 fetch 出口諮詢 `fallback`；本輪第一版以 reason 字串反推出口，呼叫端自報保留名即改寫去留（雙複審抓到） |
@@ -41,6 +41,13 @@
 | 轉址旗標之最終值 | `src/runPlan.mjs` 之 `_runFetcher` | 取「計畫判定」與「呼叫端指定」之聯集，不是覆寫 |
 | 判識豁免之站台範圍 | adapter 之 `inspect` 欄（契約見 `adapterContract`） | 只做關不做開；`opt.inspect` 位階較高 |
 | 重試骨架與退避訊息 | `src/withRetry.mjs` | 迴圈本身經 wsemi `pmRetry`；本檔只宣告次數、退避、何時重試與訊息 |
+| 退避之基數與上限（預設值、`opt.baseDelayMs`、`opt.maxDelayMs` 之讀取） | `src/getRetryWaitMs.mjs` 之 `readRetryDelays` | 四個抓取器各於呼叫 `withRetry` 處展開一次（curl、`runPlaywright`、camofox 共 3 處）；新增抓取器者同此 |
+| 回應之編碼 | `src/decodeHtml.mjs` | R-DECODE |
+| 供站台規則比對之網址書寫 | `src/ruleUrl.mjs` | R-RULE-URL |
+| 過程訊息內網址之處理 | `src/logText.mjs` | R-DIAG-MASK。與 `errText`（結果之 `message`）分屬兩個表面：紀錄不輸出查詢參數，結果保留 |
+| 由原始 HTML 找標籤、何者為純文字元素 | `src/scanTags.mjs` | R-TITLE-TEXT 之 7 |
+| 頁面內取得穿透 Shadow DOM 之文字 | `src/getDeepText.mjs` | R-DEEP-TEXT |
+| 起 Camofox server 之執行檔 | `src/runCamofoxAttempt.mjs` 之 `getNodePath` | R-CAMOFOX-START |
 | 呼叫端 opt 之讀取與轉傳複本 | `src/getOpt.mjs` | R-OPT-READ |
 | 例外值轉對外訊息（取訊息＋遮罩） | `src/errText.mjs` | R-DIAG-MASK |
 | 合成 HTML 之符號轉義 | `src/escHtml.mjs` | `snapshotToHtml`、`extractPageContent`、`fetchMsn` 共用；`useNamedReferences` 只為使合成 HTML 之位元組與先前相同；原載「使 `estimateVisibleText` 以一字計撇號」已不成立（2026-12-24 起可見字數於還原實體後計算，具名與數字寫法結果相同） |
@@ -55,7 +62,7 @@
 | 測試不得啟動安裝版瀏覽器之守門 | `test/tools/browserGuard.mjs` | 判定（`judgeLaunch`、`isShellLaunch`）與回報（使案例失敗）一處決定；`noBrowser` 匯入即生效 |
 | 瀏覽器之啟動（參數合併、守門、Playwright 版本） | 自有套件 `w-playwright`（`wpw.launchChromium`） | 本套件只決定 `cfg.launch`（各階之 headless／channel／args），唯一啟動點為 `src/runPlaywright.mjs` 之 `_runOnce`；不直接依賴 `playwright`／`playwright-core`（版本由 w-playwright 精確釘定）。Camofox 階之驅動不在此列，見 R-CAMOFOX-DRIVER |
 | 測試之真瀏覽器共用（每檔至多啟動一次）與引擎選擇 | `test/tools/sharedChrome.mjs` | 以 `wpw.setBrowserTypeForTest` 使同檔之全部嘗試共用一個瀏覽器行程；引擎預設 headless shell（`engineOf`），明示開啟才原樣啟動安裝版；備妥瀏覽器（`prepareBrowser`，缺 headless shell 時下載一次）與各檔之啟動以跨行程鎖（`test/_tmp/sharedChrome/launch.lock`）依序進行；被替身取代之部分寫於該檔 |
-| 測試中禁止未經共用之真啟動 | `test/tools/noBrowser.mjs` | 載入即安裝且永不還原之基底替身（一律拒絕；要求非 headless shell 者另使案例失敗）；`sharedChrome`／接線測試之替身疊其上，還原後回到它——擋住 auto 模式意外升級與逾時後殘存之重試（外審 terra #1、#2） |
+| 測試中禁止未經共用之真啟動 | `test/tools/noBrowser.mjs` | 載入即安裝且永不還原之基底替身（一律拒絕；要求非 headless shell 者另使案例失敗）；`sharedChrome`／接線測試之替身疊其上，還原後回到它——擋住 auto 模式意外升級與逾時後殘存之重試 |
 | 測試之守門判讀（恰一串、居末、含守門與預設清單） | `test/tools/guardFacts.mjs` | 接線測試與各真 Chrome 檔之「至多一次」案共用 |
 | 測試不得查真實 DNS、不得連往本機以外 | `test/tools/noDns.mjs` | 由 `noBrowser` 匯入；違反者另使當前案例失敗，產品把錯誤轉成失敗結果亦遮不住。須先於產品模組匯入 |
 | 測試執行參數 | `package.json` 之 `scripts.test` | 由外部統一控制器管理；`runCoverage` 從此處解析，不另寫一份 |

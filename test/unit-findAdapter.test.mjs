@@ -398,6 +398,7 @@ describe('findAdapter', function() {
                 match(u) {
                     return this.#pat.test(u) ? { from: 'cls' } : null
                 }
+
                 parse() {
                     return { success: true }
                 }

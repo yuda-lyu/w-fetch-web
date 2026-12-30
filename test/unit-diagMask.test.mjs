@@ -17,8 +17,12 @@ let URL_T = 'https://example.invalid/a'
 let CRED = 'https://u:pw-secret1@h.invalid/p?token=tk-secret1'
 let CRED_MASKED = 'https://***@h.invalid/p?token=***'
 
+//過程訊息(console與stderr)之網址只留協定、主機、埠與路徑(src/logText.mjs)
+let CRED_LOG = 'https://h.invalid/p'
+
 
 let hasSecret = (s) => /secret\d/.test(String(s))
+let hasSecretOrQuery = (s) => /secret\d|token/.test(String(s))
 
 
 //攔截console與stderr之全部輸出
@@ -102,8 +106,8 @@ describe('例外值取訊息', function() {
         }
         let detectors = [{ id: 'd2', type: 'captcha', message, test: () => true }]
         let { r: t, out } = await capture(() => fetchWeb(URL_T, { method: 'curl', detectors, _fetchers: { curl: async () => okResult(URL_T) } }))
-        let r = [t.status, t.reason, t.message, hasSecret(out)]
-        let rr = ['error', 'captcha', 'detector d2 matched', false]
+        let r = [t.status, t.reason, t.message, out.includes('detector d2 message error: bad ' + CRED_LOG), hasSecretOrQuery(out)]
+        let rr = ['error', 'captcha', 'detector d2 matched', true, false]
         assert.strict.deepEqual(r, rr, out)
     })
 
@@ -142,16 +146,16 @@ describe('憑證遮罩: 對外訊息', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('adapter.match與parse之例外訊息遮罩, 過程訊息亦同', async function() {
+    it('adapter.match與parse之例外訊息遮罩, 過程訊息之網址不含帳密與查詢參數', async function() {
         let boom = () => {
             throw new Error('bad ' + CRED)
         }
         let fetchers = { curl: async () => okResult(URL_T) }
         let a = await capture(() => fetchWeb(URL_T, { method: 'curl', _fetchers: fetchers, adapters: [{ id: 'm', match: boom, parse: () => ({}) }] }))
         let b = await capture(() => fetchWeb(URL_T, { method: 'curl', _fetchers: fetchers, adapters: [{ id: 'p', match: /example/, parse: boom }] }))
-        let r = [a.r.message, hasSecret(a.out), b.r.message, hasSecret(b.out)]
-        let rr = ['adapter m match error: bad ' + CRED_MASKED, false, 'adapter p parse error: bad ' + CRED_MASKED, false]
-        assert.strict.deepEqual(r, rr)
+        let r = [a.r.message, a.out.includes('adapter m match error: bad ' + CRED_LOG), hasSecretOrQuery(a.out), b.r.message, hasSecretOrQuery(b.out)]
+        let rr = ['adapter m match error: bad ' + CRED_MASKED, true, false, 'adapter p parse error: bad ' + CRED_MASKED, false]
+        assert.strict.deepEqual(r, rr, a.out + b.out)
     })
 
     it('推導網址解析至內網之message遮罩', async function() {
@@ -161,11 +165,11 @@ describe('憑證遮罩: 對外訊息', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('adapter自報之失敗訊息於結果保留原值, 過程訊息遮罩', async function() {
+    it('adapter自報之失敗訊息於結果保留原值, 過程訊息之網址不含帳密與查詢參數', async function() {
         let adapters = [{ id: 'a', match: /example/, fallback: false, fetch: async () => ({ status: 'error', reason: 'x', message: 'no ' + CRED }) }]
         let none = async () => ({ status: 'error', reason: 'x', message: 'ladder' })
         let { r: t, out } = await capture(() => fetchWeb(URL_T, { adapters, _fetchers: { curl: none, playwrightHeadless: none, playwrightHead: none, camofox: none } }))
-        let r = [t.message, out.includes('adapter fetch failed: no ' + CRED_MASKED), hasSecret(out)]
+        let r = [t.message, out.includes('adapter fetch failed: no ' + CRED_LOG), hasSecretOrQuery(out)]
         let rr = ['no ' + CRED, true, false]
         assert.strict.deepEqual(r, rr, out)
     })
@@ -177,28 +181,47 @@ describe('憑證遮罩: 過程訊息', function() {
 
     let svr = useServer()
 
-    it('轉址參數提取之訊息遮罩', async function() {
+    it('轉址參數提取之訊息不含目標之帳密與查詢參數', async function() {
         let fake = async (u) => okResult(u)
         let { r: t, out } = await capture(() => fetchWeb('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(CRED), { _fetchers: { curl: fake, playwrightHeadless: fake, playwrightHead: fake, camofox: fake } }))
-        let r = [t.status, out.includes('redirect param extracted → ' + CRED_MASKED), hasSecret(out)]
+        let r = [t.status, out.includes('redirect param extracted → ' + CRED_LOG), hasSecretOrQuery(out)]
         let rr = ['success', true, false]
         assert.strict.deepEqual(r, rr, out)
     })
 
-    it('curl重試退避訊息(含網址)遮罩', async function() {
-        this.timeout(30000)
-        let { out } = await capture(() => fetchWebByCurl(svr.url('/error500') + '?token=tk-secret1', { maxRetries: 1 }))
-        let r = [out.includes('HTTP 500 '), out.includes('?token=***'), hasSecret(out)]
-        let rr = [true, true, false]
+    it('轉址目標指向內網而停止之訊息不含目標之帳密與查詢參數; 結果之message照舊', async function() {
+        let target = 'http://u:pw-secret1@127.0.0.1/p?token=tk-secret1&id=user-7'
+        let none = async () => {
+            throw new Error('fetched')
+        }
+        let { r: t, out } = await capture(() => fetchWeb('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(target), { _fetchers: { curl: none, playwrightHeadless: none, playwrightHead: none, camofox: none } }))
+        let r = [t.reason, t.message, out.includes('internal address: http://127.0.0.1/p — aborted'), /user-7/.test(out), hasSecretOrQuery(out)]
+        let rr = ['internal-address', 'redirect target is an internal address: http://***@127.0.0.1/p?token=***&id=user-7', true, false, false]
         assert.strict.deepEqual(r, rr, out)
     })
 
-    it('判識器拋錯之警告遮罩', async function() {
+    it('抓取器未給失敗訊息者, 過程訊息之該處留空', async function() {
+        let { r: t, out } = await capture(() => fetchWeb(URL_T, { method: 'curl', _fetchers: { curl: async () => ({ status: 'error', reason: 'x' }) } }))
+        let r = [t.status, out.split('\n').filter((v) => /failed: *$/.test(v)).length]
+        let rr = ['error', 1]
+        assert.strict.deepEqual(r, rr, out)
+    })
+
+    //名稱不在遮罩清單之參數(id)亦不得寫入
+    it('curl重試退避訊息之網址只留協定、主機、埠與路徑', async function() {
+        this.timeout(30000)
+        let { out } = await capture(() => fetchWebByCurl(svr.url('/error500') + '?id=user-7&token=tk-secret1#top', { maxRetries: 1, baseDelayMs: 1 }))
+        let r = [out.includes('HTTP 500 ' + svr.url('/error500') + '，等 1ms 後重試 (1/1)'), /user-7|#top/.test(out), hasSecretOrQuery(out)]
+        let rr = [true, false, false]
+        assert.strict.deepEqual(r, rr, out)
+    })
+
+    it('判識器拋錯之警告不含網址之帳密與查詢參數', async function() {
         let test = () => {
             throw new Error('lookup ' + CRED)
         }
         let { out } = await capture(() => inspectHtml(htmlArticle, { detectors: [{ id: 'd1', type: 'captcha', message: 'x', test }] }))
-        let r = [out.includes('detector d1 error: lookup ' + CRED_MASKED), hasSecret(out)]
+        let r = [out.includes('detector d1 error: lookup ' + CRED_LOG), hasSecretOrQuery(out)]
         let rr = [true, false]
         assert.strict.deepEqual(r, rr, out)
     })

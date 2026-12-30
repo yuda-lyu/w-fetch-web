@@ -418,6 +418,7 @@ describe('使用端判識器之契約', function() {
                 message() {
                     return 'M:' + this.#kw
                 }
+
                 test(c) {
                     return c.lower.includes(this.#kw)
                 }
@@ -515,10 +516,11 @@ describe('使用端判識器之契約', function() {
         })
 
         it('陣列空洞不是條目(同filter): 不讀、不列入skipped', function() {
-            let src = [mk({ id: 'a' }), , mk({ id: 'b' })]
+            let src = [mk({ id: 'a' })]
+            src[2] = mk({ id: 'b' })
             let t = contract.readDetectors(src)
-            let r = [t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
-            let rr = [['a', 'b'], [], false]
+            let r = [1 in src, t.detectors.map((d) => d.id), t.skipped, t.listUnreadable]
+            let rr = [false, ['a', 'b'], [], false]
             assert.strict.deepEqual(r, rr)
         })
 

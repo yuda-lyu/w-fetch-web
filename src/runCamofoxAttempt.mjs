@@ -142,6 +142,23 @@ function buildBaseUrl(env, port) {
 }
 
 
+/**
+ * 取得起Camofox server所用之node執行檔
+ *
+ * 原本: 一律以node為名由PATH尋找
+ * 為何不足: PATH上沒有node(如以絕對路徑執行、由服務或排程起動)者本階必定失敗; 有多個版本者用到的不是呼叫端之版本
+ * 現在: 目前行程由node執行檔執行者，用該執行檔(process.execPath)；
+ *      其餘(Electron、打包成單一執行檔者)其執行檔即應用程式自己，以它起server會再開一次應用程式，故維持由PATH尋找node
+ * 安裝方須配合: Electron與打包成單一執行檔者，須另裝Node.js並使PATH上找得到node
+ *
+ * @param {String} [execPath=process.execPath] 輸入目前行程之執行檔路徑字串，預設process.execPath
+ * @returns {String} 回傳執行檔路徑字串，或字串'node'
+ */
+function getNodePath(execPath = process.execPath) {
+    return /[\\/]node(?:js)?(?:\.exe)?$/i.test(execPath) ? execPath : 'node'
+}
+
+
 //子行程是否已自行結束; 已結束者其識別碼可能已由他行程重用, 不得再以該識別碼終止或認定任何行程
 let _isExited = (proc) => (proc.exitCode ?? null) !== null || (proc.signalCode ?? null) !== null
 
@@ -355,7 +372,8 @@ async function _runSession(base, url, cfg, guard, getRemain) {
                 snap = r.seg
                 lastErr = snap === null ? new Error('no snapshot in response') : null
 
-                chars = snap?.totalChars || 0
+                //server未報總字數者以本段之長度計
+                chars = snap === null ? 0 : snap.totalChars ?? snap.snapshot.length
                 if (chars > SNAPSHOT_ENOUGH_CHARS) {
                     break
                 }
@@ -378,7 +396,8 @@ async function _runSession(base, url, cfg, guard, getRemain) {
         return null
     }
 
-    let whole = null
+    //_takeRest之結果: 取完者有text, 未取完者有why, 未取得第一段者兩者皆無
+    let whole = {}
     let isAgain = false
     try {
 
@@ -405,23 +424,26 @@ async function _runSession(base, url, cfg, guard, getRemain) {
     //只取得一部分者不得當成完整結果; 頁面改變而由第一段重取, 仍未取得者亦同
     let incomplete = (why) => ({ ok: false, reason: REASON_CAMOFOX_ERROR, message: 'camofox snapshot incomplete, content not fully retrieved: ' + why })
 
-    if (snap === null || chars < cfg.snapshotMinChars) {
+    if (whole.why) {
+        return incomplete(whole.why)
+    }
+
+    //字數以實際取得之內容計
+    //原本: 以server所報之totalChars計。為何不足: server未報該值者一律當成0字, 有內容亦判為camofox-empty而不重試
+    let text = whole.text ?? ''
+    if (text.length < cfg.snapshotMinChars) {
 
         //最後一次未取得者, 無從得知內容是否確實不足
         if (lastErr !== null) {
             let why = errText(lastErr)
             return isAgain ? incomplete(why) : { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'snapshot request failed: ' + why }
         }
-        return { ok: false, retryable: false, reason: 'camofox-empty', message: `camofox snapshot empty (${chars} chars)` }
-    }
-
-    if (whole.why) {
-        return incomplete(whole.why)
+        return { ok: false, retryable: false, reason: 'camofox-empty', message: `camofox snapshot empty (${text.length} chars)` }
     }
 
     //snapshot回應本身即帶tab當前網址(camofox server之page.url()), 此前被丟棄。
     //四個抓取器皆須回報內容實際來源, 少一個就是又一次「三個做得到、一個沒有」的不對稱
-    return { ok: true, snapshot: whole.text, snapshotChars: chars, finalUrl: isestr(snap.url) ? dropUrlAuth(snap.url) : undefined }
+    return { ok: true, snapshot: text, snapshotChars: text.length, finalUrl: isestr(snap.url) ? dropUrlAuth(snap.url) : undefined }
 }
 
 
@@ -473,7 +495,7 @@ async function runCamofoxAttempt(url, cfg) {
 
         //啟動Camofox server, cwd須為套件目錄, 其camofox.config.json等設定由該處讀取
         //非Windows沿用detached使server自成行程群組, 本行程之終端訊號不直接波及它; 清理時走訪其子孫(見killProcessTree)
-        serverProc = spawn('node', [...cfg.nodeArgs, cfg.camofoxServer], {
+        serverProc = spawn(getNodePath(), [...cfg.nodeArgs, cfg.camofoxServer], {
             cwd: dirname(cfg.camofoxServer),
             stdio: ['ignore', 'pipe', 'pipe'],
             env,
@@ -481,18 +503,32 @@ async function runCamofoxAttempt(url, cfg) {
             detached: !IS_WIN,
         })
 
-        //spawn失敗(如PATH上沒有node)以非同步error事件回報, 未監聽即成uncaughtException而使呼叫端行程崩潰;
-        //須於存取stdio之前掛上
-        let spawnError = null
-        serverProc.on('error', (err) => {
-            spawnError = err
+        //server行程起不來或已自行結束之原因, 尚在執行者為空字串
+        //
+        //原本: 只監聽error事件, server起動後隨即結束(如設定有誤、相依不符、埠被占用)者, 仍等到serverStartTimeoutMs才回報逾時, 且照maxRetries重試
+        //為何不足: 每次嘗試白等該時限(預設次數下合計數分鐘), 訊息亦看不出行程早已結束
+        //現在: 行程結束即停止等待, 回報離開碼; 起不來與就緒前即結束者皆不重試(同一原因重試無用)
+        //安裝方須配合: 此兩類失敗之attempts為1; 就緒前即結束者之launchCode由E_START_TIMEOUT改為E_SPAWN
+        //
+        //spawn失敗以非同步error事件回報, 未監聽即成uncaughtException而使呼叫端行程崩潰, 須於存取stdio之前掛上
+        let deadWhy = ''
+        let dead = new Promise((resolve) => {
+            serverProc.on('error', (err) => {
+                deadWhy = 'camofox server spawn failed: ' + errText(err)
+                resolve(false)
+            })
+            serverProc.on('exit', (code, signal) => {
+                deadWhy = deadWhy || 'camofox server exited during startup (' + (code === null ? 'signal ' + signal : 'exit code ' + code) + ')'
+                resolve(false)
+            })
         })
         serverProc.stderr?.on('data', () => {})
         serverProc.stdout?.on('data', () => {})
 
-        if (!(await _waitReady(base, cfg.serverStartTimeoutMs, () => spawnError !== null))) {
-            if (spawnError !== null) {
-                return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'camofox server spawn failed: ' + errText(spawnError), launchCode: 'E_SPAWN' }
+        //先就緒者照常進行: 同埠已有可用之server時, 本次起之server會因埠被占用而結束
+        if (!(await Promise.race([_waitReady(base, cfg.serverStartTimeoutMs, () => deadWhy !== ''), dead]))) {
+            if (deadWhy !== '') {
+                return { ok: false, retryable: false, reason: REASON_CAMOFOX_ERROR, message: deadWhy, launchCode: 'E_SPAWN' }
             }
             return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'camofox server failed to start within ' + (cfg.serverStartTimeoutMs / 1000) + 's', launchCode: 'E_START_TIMEOUT' }
         }
@@ -502,7 +538,7 @@ async function runCamofoxAttempt(url, cfg) {
     catch (err) {
 
         //spawn之部分失敗(如Windows之UNKNOWN)為同步拋出而不經error事件, 此時尚未取得行程, 同屬server起不來
-        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: errText(err), ...(serverProc === null ? { launchCode: 'E_SPAWN' } : {}) }
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: errText(err), ...(serverProc === null ? { launchCode: 'E_SPAWN', retryable: false } : {}) }
     }
     finally {
 
@@ -515,5 +551,5 @@ async function runCamofoxAttempt(url, cfg) {
 }
 
 
-export { killProcessTree, buildServerEnv, buildBaseUrl }
+export { killProcessTree, buildServerEnv, buildBaseUrl, getNodePath }
 export default runCamofoxAttempt

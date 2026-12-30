@@ -9,6 +9,7 @@ import { CHALLENGE_RESOURCES } from './challengeResources.mjs'
 import { detectorReadMessage, readDetectors, ORIGIN_CUSTOM } from './detectorContract.mjs'
 import { getOptStr, getOptArr, getOptBool } from './getOpt.mjs'
 import errText from './errText.mjs'
+import logText from './logText.mjs'
 import getHtmlTitleText from './getHtmlTitleText.mjs'
 
 
@@ -453,7 +454,7 @@ function inspectHtml(html, opt = {}) {
         }
         catch (err) {
             if (useShowLog && d.id) {
-                console.warn('[inspectHtml] detector ' + d.id + ' error: ' + errText(err) + ' — skipped')
+                console.warn('[inspectHtml] detector ' + d.id + ' error: ' + logText(errText(err)) + ' — skipped')
             }
             continue
         }
@@ -481,7 +482,7 @@ function inspectHtml(html, opt = {}) {
             }
             catch (err) {
                 if (useShowLog && d.id) {
-                    console.warn('[inspectHtml] detector ' + d.id + ' message error: ' + errText(err))
+                    console.warn('[inspectHtml] detector ' + d.id + ' message error: ' + logText(errText(err)))
                 }
                 message = 'detector ' + (d.id || d.type) + ' matched'
             }

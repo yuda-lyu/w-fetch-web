@@ -65,13 +65,13 @@ function _sliceObject(html, field) {
 }
 
 
-//state字串之反轉義: 單次由左至右掃描, 只處理u碼、換行、雙引號、反斜線四種, 其餘原樣
+//state字串之反轉義: 單次由左至右掃描, 依JSON字串之規則(u碼與下表八種), 其餘原樣
 //
 //不可分多次replace: 原寫法先換換行再換雙反斜線, 原文之「反斜線、反斜線、n」(字面之反斜線與n)
 //被解成反斜線加換行; u碼解出之反斜線亦會與其後字元再組成一次跳脫
-let UNESC = Object.freeze({ 'n': '\n', '"': '"', '\\': '\\' })
+let UNESC = Object.freeze({ '"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t' })
 function _unescape(s) {
-    return s.replace(/\\(?:u([0-9a-fA-F]{4})|([n"\\]))/g, (m, hex, c) => (hex !== undefined ? String.fromCharCode(parseInt(hex, 16)) : UNESC[c]))
+    return s.replace(/\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g, (m, hex, c) => (hex !== undefined ? String.fromCharCode(parseInt(hex, 16)) : UNESC[c]))
 }
 
 

@@ -161,10 +161,10 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('server未於期限內就緒時回camofox-error', async function() {
         this.timeout(120000)
 
-        //以notReady之假server佔住該埠: 就緒探測一律回500使輪詢至逾時,
-        //同時真實camofox server因埠被佔而無法綁定, 不致啟動實體瀏覽器
+        //以notReady之假server佔住該埠: 就緒探測一律回500, 真實camofox server因埠被佔而無法綁定, 不致啟動實體瀏覽器;
+        //該server發現埠被佔即自行結束(另屬就緒前結束, 見api-camofoxAddress), 故時限須短於其起動所需, 於其結束前逾時
         await withCamofoxFake({ notReady: true }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 1500 })
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 50 })
             let r = [
                 t.status,
                 t.reason,

@@ -114,9 +114,10 @@ describe('adapter物件之欄位讀取拋錯 → adapter-error', function() {
     })
 
     it('檢核後id再讀時拋錯(檢查之值≠使用之值): 以讀一次之id續行, match之錯誤訊息仍帶原id', async function() {
-        let a = flipGetter(mkAdapter({ match: () => {
+        let match = () => {
             throw new Error(BOOM)
-        } }), 'id', 'a', function rethrow() {
+        }
+        let a = flipGetter(mkAdapter({ match }), 'id', 'a', function rethrow() {
             throw new Error('second read')
         })
         let { t } = await run({ adapters: [a] })
@@ -375,9 +376,10 @@ describe('判識器test回傳Promise → 略過該項並警告, 不成為未處�
     })
 
     it('async test(reject): 無未處理之拒絕, 抓取成功', async function() {
-        let { r, rejections } = await collectRejections(() => run({ detectors: [{ id: 'asyncReject', type: 'captcha', message: 'x', test: async () => {
+        let test = async () => {
             throw new Error('late failure')
-        } }] }))
+        }
+        let { r, rejections } = await collectRejections(() => run({ detectors: [{ id: 'asyncReject', type: 'captcha', message: 'x', test }] }))
         let got = [r.t.status, rejections]
         let rr = ['success', []]
         assert.strict.deepEqual(got, rr)
@@ -399,12 +401,11 @@ describe('判識器test回傳Promise → 略過該項並警告, 不成為未處�
 //經公開匯出之inspectHtml直接呼叫(其useShowLog預設為true, 與fetchWeb傳入之值無關), 以capture攔收console
 describe('判識器執行期錯誤之過程警告(useShowLog)', function() {
 
-    let thrower = () => ({ id: 'thrower', type: 'captcha', message: 'x', test: () => {
-        throw new Error('tboom')
-    } })
-    let msgThrower = () => ({ id: 'mthrower', type: 'captcha', test: () => true, message: () => {
-        throw new Error('mboom')
-    } })
+    let throwOf = (message) => () => {
+        throw new Error(message)
+    }
+    let thrower = () => ({ id: 'thrower', type: 'captcha', message: 'x', test: throwOf('tboom') })
+    let msgThrower = () => ({ id: 'mthrower', type: 'captcha', test: () => true, message: throwOf('mboom') })
     let nonStr = () => ({ id: 'nonstr', type: 'captcha', test: () => true, message: () => 42 })
     let asyncTest = () => ({ id: 'asyncT', type: 'captcha', message: 'x', test: async () => false })
 
@@ -467,7 +468,7 @@ describe('掛點回傳值之讀取拋錯與非字串message', function() {
 
     it('parse回傳值之reason讀兩次得不同值: 只讀一次', async function() {
         let reads = 0
-        let a = mkAdapter({ parse: () => {
+        let parse = () => {
             let o = { success: false, message: 'm' }
             Object.defineProperty(o, 'reason', {
                 get() {
@@ -480,8 +481,8 @@ describe('掛點回傳值之讀取拋錯與非字串message', function() {
                 enumerable: true,
             })
             return o
-        } })
-        let { t } = await run({ adapters: [a] })
+        }
+        let { t } = await run({ adapters: [mkAdapter({ parse })] })
         let r = [sra(t), reads]
         let rr = [['error', 'my-reason', 'm'], 1]
         assert.strict.deepEqual(r, rr)
@@ -541,11 +542,11 @@ describe('parse掛點之meta.httpCode', function() {
 
     it('抓取器回報之httpCode帶入adapter.parse之meta', async function() {
         let seen = null
-        let a = mkAdapter({ parse: (html, url, ctx, meta) => {
+        let parse = (html, url, ctx, meta) => {
             seen = meta
             return okParse()
-        } })
-        let { t } = await run({ adapters: [a] }, (u) => ({ ...okResult(u), httpCode: 203 }))
+        }
+        let { t } = await run({ adapters: [mkAdapter({ parse })] }, (u) => ({ ...okResult(u), httpCode: 203 }))
         let r = [t.status, seen && seen.httpCode, seen && seen.method]
         let rr = ['success', 203, 'curl']
         assert.strict.deepEqual(r, rr)

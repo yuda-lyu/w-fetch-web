@@ -1,16 +1,19 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import { adapterReadMessage, readAdapter, readAdapterFlags, readAdapterList } from './adapterContract.mjs'
 import errText from './errText.mjs'
+import ruleUrl from './ruleUrl.mjs'
 
 
 //以RegExp比對網址, 且不留下狀態
 //帶g或y旗標之RegExp其test會推進lastIndex, 使同一網址連查結果交替;
 //此處改以去除g與y之複本比對, 既避免狀態殘留, 亦不竄改呼叫端(或內建清單)持有之RegExp實例
+//
+//原本: 只比對呼叫端給的原字串
+//為何不足: 前後空白、大寫主機等有效書寫對不上, 該站台之adapter靜默失效而改走預設解析
+//現在: 原字串或ruleUrl取得之書寫任一命中即算; 函數式match照舊只收原字串
 function _testRegExp(re, url) {
-    if (!re.global && !re.sticky) {
-        return re.test(url)
-    }
-    return new RegExp(re.source, re.flags.replace(/[gy]/g, '')).test(url)
+    let use = re.global || re.sticky ? new RegExp(re.source, re.flags.replace(/[gy]/g, '')) : re
+    return use.test(url) || use.test(ruleUrl(url))
 }
 
 
@@ -23,6 +26,7 @@ function _testRegExp(re, url) {
  * match執行拋錯時回傳type='error'而非視為未命中——呼叫端註冊了adapter即代表選定該解析階段，
  * 若靜默改用預設解析器，等於讓呼叫端在不知情下經歷未選擇的處理管線階段，故一律顯性回報。
  * 陣列或條目欄位之讀取拋錯(取值器、疊代器)同理回傳type='error'(讀取由adapterContract負責，條目各欄只讀一次成快照)。
+ * match為RegExp者比對原字串與正規化之網址（前後空白、大小寫、帳密等書寫之差異見ruleUrl），任一命中即算；為函數者收原字串。
  * match之回傳值一律await，故async match可正常運作，其reject亦被同一錯誤邊界攔下
  *
  * @param {String} url 輸入待比對網址字串

@@ -213,15 +213,30 @@ let pageGotoThrows = (message) => () => ({
 })
 
 
-//帶驗證元件之假page: hit為'iframe'(模式A)或'frame'(managed challenge), 記錄滑鼠與等待
+//帶驗證元件之假page: hit為'iframe'(模式A)、'frame'(managed challenge)或''(無), 記錄滑鼠與等待
+//給rec.steps者另記錄導航至取內容之次序; 第一次等待於過完時才記錄, 不等它過完者次序即不同
 let htmlFakePage = '<!DOCTYPE html><html><head><title>t</title></head><body><p>' + 'real text. '.repeat(40) + '</p></body></html>'
 let pageChallenge = (hit, rec) => () => ({
     addInitScript: async () => {},
-    goto: async () => ({ status: () => 200 }),
+    goto: async () => {
+        rec.steps?.push('goto')
+        return { status: () => 200 }
+    },
+    waitForURL: async () => {
+        rec.steps?.push('waitForURL')
+    },
     waitForTimeout: async (ms) => {
         rec.waits.push(ms)
+        if (rec.steps && rec.waits.length === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            rec.steps.push('wait')
+        }
     },
-    waitForLoadState: async () => {},
+    waitForLoadState: async () => {
+        if (rec.waits.length === 0) {
+            rec.steps?.push('waitForLoadState')
+        }
+    },
     mouse: {
         move: async (x, y) => {
             rec.moves.push([x, y])
@@ -236,7 +251,12 @@ let pageChallenge = (hit, rec) => () => ({
     }),
     frames: () => (hit === 'frame' ? [{ url: () => 'https://' + CF_FRAME_HOST + '/x' }] : []),
     viewportSize: () => ({ width: 1280, height: 720 }),
-    content: async () => htmlFakePage,
+    content: async () => {
+        if (rec.steps && rec.steps.at(-1) !== 'content') {
+            rec.steps.push('content')
+        }
+        return htmlFakePage
+    },
     url: () => 'http://127.0.0.1:1/x',
     title: async () => 't',
 })
@@ -253,9 +273,10 @@ describe('假瀏覽器之抓取流程: 遮罩與過程訊息', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('重試退避訊息遮罩', async function() {
+    //過程訊息之網址只留協定、主機、埠與路徑(logText)
+    it('重試退避訊息遮罩, 網址不含查詢參數', async function() {
         let { out } = await capture(() => withFakeBrowser(pageGotoThrows('page.goto: net::ERR_X at ' + CRED), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 1 })))
-        let r = [out.includes('[fetchWebByPlaywrightHeadless]'), out.includes(CRED_MASKED), /secret\d/.test(out)]
+        let r = [out.includes('[fetchWebByPlaywrightHeadless]'), out.includes('at https://h.invalid/p'), /secret\d|token/.test(out)]
         let rr = [true, true, false]
         assert.strict.deepEqual(r, rr, out)
     })
@@ -264,6 +285,31 @@ describe('假瀏覽器之抓取流程: 遮罩與過程訊息', function() {
         let { r: t, out } = await capture(() => withFakeBrowser(pageGotoThrows('boom'), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 1, useShowLog: false })))
         let r = [t.attempts, out]
         let rr = [2, '']
+        assert.strict.deepEqual(r, rr)
+    })
+
+    //README〈Options for fetchWeb〉: postNavigationWaitMs為導航後之等待, 等待轉址者於轉址完成後亦等
+    it('導航後之等待: 一般導航與等待轉址皆依postNavigationWaitMs, 未給者用各階之預設, 0為不等', async function() {
+        let r = []
+        for (let fetcher of [fetchWebByPlaywrightHeadless, fetchWebByPlaywrightHead]) {
+            for (let waitForRedirect of [false, true]) {
+                for (let extra of [{ postNavigationWaitMs: 700 }, {}, { postNavigationWaitMs: 0 }]) {
+                    let rec = { moves: [], waits: [], steps: [] }
+                    let t = await withFakeBrowser(pageChallenge('', rec), () => fetcher('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false, waitForRedirect, ...extra }))
+                    r.push([t.status, rec.waits[0], rec.steps.join()])
+                }
+            }
+        }
+        let plain = 'goto,wait,content'
+        let redirect = 'goto,waitForURL,waitForLoadState,wait,content'
+        let rr = [3000, 5000].flatMap((def) => [plain, redirect].flatMap((steps) => [700, def, 0].map((ms) => ['success', ms, steps])))
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('重試之等待依opt.baseDelayMs與opt.maxDelayMs', async function() {
+        let { r: t, out } = await capture(() => withFakeBrowser(pageGotoThrows('boom'), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 3, baseDelayMs: 10, maxDelayMs: 25 })))
+        let r = [t.attempts, [...out.matchAll(/等 (\d+)ms/g)].map((m) => Number(m[1]))]
+        let rr = [4, [10, 20, 25]]
         assert.strict.deepEqual(r, rr)
     })
 

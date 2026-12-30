@@ -1,6 +1,6 @@
 import getUrlErrorResult from './getUrlErrorResult.mjs'
 import { fetchedAtIso } from './fetchedAt.mjs'
-import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
+import { DEFAULT_MAX_RETRIES, readRetryDelays } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import resolveCamofoxServer from './resolveCamofoxServer.mjs'
 import resolveCamofoxDriver from './resolveCamofoxDriver.mjs'
@@ -50,8 +50,12 @@ let SNAPSHOT_MIN_CHARS = 50
  * 該套件之server.js無任何export且於top-level即無條件listen，故只能spawn為子行程執行，
  * 不可直接import；解析不到安裝位置，或專用之playwright-core未安裝、版本不符時，回傳reason='camofox-not-found'且不起server。
  *
+ * server以執行本套件之Node.js（process.execPath）起動，不需PATH內有node；執行檔不是node者（Electron、打包成單一執行檔）
+ * 無法以它執行另一支程式，改用PATH內之node，須自行安裝
+ *
  * 失敗歸因分四種：'camofox-not-found'為未安裝（含專用之playwright-core版本不符）、'camofox-empty'為頁面確實無足量內容（重試無益，不重試）、
- * 'camofox-error'為server啟動失敗、tab建立失敗、snapshot傳輸失敗(含server回報錯誤)或未取完、推導而來之網址查不到名稱（可重試）、
+ * 'camofox-error'為server起不來或於就緒前結束（不重試，launchCode為'E_SPAWN'）、server逾時未就緒、tab建立失敗、
+ * snapshot傳輸失敗(含server回報錯誤)或未取完、推導而來之網址查不到名稱（以上可重試）、
  * 'internal-address'為推導而來之網址指向內網或公開網址轉到內網（不重試，規則見addressGuard）
  *
  * **同一埠號同時只能有一個抓取在進行，本函數不可並行呼叫。**
@@ -68,6 +72,8 @@ let SNAPSHOT_MIN_CHARS = 50
  * @param {Integer} [opt.snapshotRetries=3] 輸入snapshot內容不足時之重取次數整數，預設3
  * @param {Integer} [opt.snapshotWaitMs=5000] 輸入snapshot重取間隔毫秒整數，預設5000
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Integer} [opt.baseDelayMs=3000] 輸入重試前等待之基數毫秒整數，第n次失敗後等待n倍，預設3000
+ * @param {Integer} [opt.maxDelayMs=15000] 輸入重試前等待之上限毫秒整數，預設15000
  * @param {Integer} [opt.navigationTimeoutMs=15000] 輸入查詢主機名之最長等待毫秒整數，預設15000；呼叫端給定之網址查不到名稱仍會續行，故至多等3秒
  * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避與snapshot重取訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，因走到內網而擋下者另帶finalUrl（該內網網址，不含帳密），未安裝或server於本機起不來者另帶launchCode（'E_NOT_INSTALLED'、'E_SPAWN'、'E_START_TIMEOUT'），本函數不會reject
@@ -162,6 +168,7 @@ async function fetchWebByCamofox(url, opt = {}) {
         useShowLog,
     }), {
         maxRetries,
+        ...readRetryDelays(opt),
         tag: 'fetchWebByCamofox',
         useShowLog,
     })

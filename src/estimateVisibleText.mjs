@@ -1,17 +1,45 @@
 import isstr from 'wsemi/src/isstr.mjs'
 import dropNonText from './dropNonText.mjs'
 import htmlToText from './htmlToText.mjs'
+import { RAW_TEXT, nextTag, rawTextEnd } from './scanTags.mjs'
 
 
 //切出<body>內容: 第一個開標籤之後至最後一個</body>, 兩者不齊時視為全文
+//
+//原本: 直接以字串找<body與</body>
+//為何不足: 註解、script、style、標題或屬性值內提到<body>者被當成頁面自己的, 正文被切掉一部分或混入腳本
+//現在: 只認標籤; 註解、屬性值與純文字元素(見scanTags)內者不算
 function _sliceBody(html) {
-    let k = html.search(/<body/i)
-    let i = k >= 0 ? html.indexOf('>', k) : -1
+    let i = -1
     let j = -1
-    for (let m of html.matchAll(/<\/body>/gi)) {
-        j = m.index
+
+    //已知未關閉之純文字元素: 其後同名者亦必未關閉, 不再逐一找到結尾
+    let opens = new Set()
+
+    let tag = nextTag(html, 0)
+    while (tag) {
+        let { name, isClose, start, end } = tag
+        let next = end + 1
+        if (name === 'body') {
+            if (isClose) {
+                j = start
+            }
+            else if (i < 0) {
+                i = next
+            }
+        }
+        else if (!isClose && RAW_TEXT.has(name) && !opens.has(name)) {
+            next = rawTextEnd(html, name, next)
+            if (next < 0) {
+
+                //未關閉者之內容如何處置由dropNonText決定, 此處照常往後找
+                opens.add(name)
+                next = end + 1
+            }
+        }
+        tag = nextTag(html, next)
     }
-    return i >= 0 && j > i ? html.slice(i + 1, j) : html
+    return i >= 0 && j >= i ? html.slice(i, j) : html
 }
 
 

@@ -544,10 +544,12 @@ describe('位址檢查: curl階之引數', function() {
         let rr = [
             ['-s', '--compressed', '--globoff', '-L', '--max-redirs', '0', '--proto', '=http,https'],
             '=http,https',
-            '\n%{redirect_url}\n%{http_code}',
+            '\n%{redirect_url}\tcontent-type:%{content_type}\n%{http_code}',
             true,
             true,
-            ['utf8', 10 * 1024 * 1024, true, false],
+
+            //輸出取位元組, 編碼由decodeHtml決定
+            ['buffer', 10 * 1024 * 1024, true, false],
             ['0', 1, false],
         ]
         assert.strict.deepEqual(r, rr)
@@ -922,11 +924,37 @@ describe('位址檢查: curl階之引數', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    //README〈Options for fetchWeb〉: timeoutMs不足1秒者以1秒計, 其餘照原值傳給curl
+    it('時限照所給之毫秒數傳給curl, 不足1秒者以1秒計', async function() {
+        let r = await withClock(async () => {
+            let secs = []
+            for (let timeoutMs of [1, 999, 1000, 1001, 1500, 1999, 2500]) {
+                let _execCurl = mkExec()
+                await run('http://8.8.8.8/a', { _execCurl, timeoutMs })
+                secs.push(argOf(_execCurl.calls[0].args, '--max-time'))
+            }
+            return secs
+        })
+        let rr = ['1', '1', '1', '1.001', '1.5', '1.999', '2.5']
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('多行內容之換行與首尾空白原樣取回', async function() {
         let html = '\n <p>' + 'x'.repeat(200) + '</p>\n\n<p>b</p>\n200\n \n'
         let t = await run('http://8.8.8.8/a', { _execCurl: mkExec([html + '\n\n200']) })
         let r = [t.status, t.html, t.httpCode]
         let rr = ['success', html, 200]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('沒有內容, 或輸出不足兩行者: 內容計0字, 不當成轉址', async function() {
+        let r = []
+        for (let stdout of ['\n\n200', '\n302', '302']) {
+            let _execCurl = mkExec([stdout])
+            let t = await run('http://8.8.8.8/a', { _execCurl })
+            r.push([t.reason, t.message, t.httpCode, _execCurl.calls.length])
+        }
+        let rr = [200, 302, 302].map((httpCode) => ['empty-response', 'response too short (0 chars)', httpCode, 1])
         assert.strict.deepEqual(r, rr)
     })
 

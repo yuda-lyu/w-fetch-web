@@ -145,6 +145,23 @@ describe('內建站台adapter', function() {
             assert.strict.deepEqual(r, rr)
         })
 
+        //state為JSON字串: JSON.stringify與常見之「斜線亦跳脫」寫法所產生者皆須還原
+        it('反轉義涵蓋JSON字串之全部跳脫, 標籤之斜線亦跳脫者照樣去除', function() {
+            let raw = '甲\t乙\r\n丙\f丁\b戊"己\\庚/辛 \u4e2d'
+            let content = JSON.stringify('<p>' + raw + '</p><p>' + '尾'.repeat(60) + '</p>').slice(1, -1).replaceAll('/', '\\/')
+            let t = parseGelonghui(htmlGelonghui('articleDetail', content), URL_G)
+            let r = t.content.slice(0, t.content.indexOf('尾')).trim()
+            let rr = '甲 乙 丙 丁\b戊"己\\庚/辛 中'
+            assert.strict.deepEqual(r, rr)
+        })
+
+        it('跳脫後之反斜線不與其後字元再組成跳脫', function() {
+            let t = parseGelonghui(htmlGelonghui('articleDetail', 'C:\\\\new\\\\table' + '尾'.repeat(60)), URL_G)
+            let r = t.content.slice(0, 12)
+            let rr = 'C:\\new\\table'
+            assert.strict.deepEqual(r, rr)
+        })
+
         it('標題剝除尾端站名', function() {
             let t = parseGelonghui(htmlGelonghui('articleDetail'), URL_G)
             let r = t.title

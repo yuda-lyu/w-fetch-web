@@ -1,6 +1,6 @@
 import pmRetry from 'wsemi/src/pmRetry.mjs'
-import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import getRetryWaitMs from './getRetryWaitMs.mjs'
+import logText from './logText.mjs'
 
 
 /**
@@ -17,8 +17,10 @@ import getRetryWaitMs from './getRetryWaitMs.mjs'
  * @param {Function} attemptFn 輸入單次嘗試async函數，簽章為(attempt)，回傳{ok,retryable,message,...}
  * @param {Object} cfg 輸入設定物件
  * @param {Integer} cfg.maxRetries 輸入最大重試次數整數，含初始共執行maxRetries+1次
+ * @param {Integer} [cfg.baseDelayMs=3000] 輸入退避之基數毫秒正整數，由readRetryDelays取得，預設3000
+ * @param {Integer} [cfg.maxDelayMs=15000] 輸入退避之上限毫秒正整數，由readRetryDelays取得，預設15000
  * @param {String} cfg.tag 輸入退避訊息之來源標籤字串
- * @param {Boolean} [cfg.useShowLog=true] 輸入是否輸出退避訊息布林值，預設true；訊息中之網址帳密與token類參數以***遮罩
+ * @param {Boolean} [cfg.useShowLog=true] 輸入是否輸出退避訊息布林值，預設true；訊息中之網址不含帳密與查詢參數
  * @returns {Promise} 回傳Promise，resolve回傳單次嘗試函數之最後結果並附加attempts實際執行次數
  * @example
  *
@@ -55,16 +57,16 @@ async function withRetry(attemptFn, cfg) {
 
     let r = await pmRetry(fun, {
         maxAttempts: maxRetries + 1,
-        delayMs: getRetryWaitMs,
+        delayMs: (n) => getRetryWaitMs(n, cfg),
 
         //成功與不可重試之失敗即停; 拋錯者不重試(pmRetry原樣外拋)
         shouldRetry: (o) => o.status === 'fulfilled' && !o.value.ok && o.value.retryable !== false,
 
-        //退避訊息之唯一實作處; detail由抓取器提供, 未給時取其錯誤訊息。常含網址, 故遮罩後輸出
+        //退避訊息之唯一實作處; detail由抓取器提供, 未給時取其錯誤訊息。常含網址, 故經logText輸出
         onRetry: (o, attempt, ms) => {
             if (useShowLog) {
                 let detail = o.value.logDetail || ('error: ' + (o.value.message || 'unknown'))
-                process.stderr.write(`[${tag}] ${maskDiagText(detail)}，等 ${ms}ms 後重試 (${attempt}/${maxRetries})\n`)
+                process.stderr.write(`[${tag}] ${logText(detail)}，等 ${ms}ms 後重試 (${attempt}/${maxRetries})\n`)
             }
         },
     })

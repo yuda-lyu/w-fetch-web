@@ -8,6 +8,8 @@
 //結束標籤可省略者(p、li、td等)不計層，但留在堆疊內當作記號，使其內未關閉之標籤隨之結束——
 //常見之未關閉行內標籤(如以<i/>書寫之圖示)每列一個，若只以開關標籤之差計數，列數一多即誤判為巢狀過深
 
+import { RAW_TEXT, nextTag, rawTextEnd } from './scanTags.mjs'
+
 
 let _set = (s) => new Set(s.split(' '))
 
@@ -16,10 +18,6 @@ let VOID = _set('area base basefont bgsound br col embed frame hr img input keyg
 
 //文件骨架, 解析時各只有一個, 不計
 let SKELETON = _set('html head body')
-
-//內容為純文字者, 其內之標籤不成為元素
-//noscript與template不在此列: 本套件之解析未開啟scripting, 兩者之內容照樣建成元素
-let RAW_TEXT = _set('script style textarea title xmp iframe noembed noframes plaintext')
 
 //結束標籤可省略者, 及其再次出現時視為已結束之同組標籤
 let IMPLIED = new Map([
@@ -52,49 +50,6 @@ let ITEM_PASS = _set('div address')
 
 //於svg、math內出現時仍依HTML解讀者: 其自閉寫法不成立
 let HTML_IN_FOREIGN = new Set([...BLOCK, ...IMPLIED.keys(), ...'b big code em font i s small span strike strong sub sup tt u var'.split(' ')])
-
-
-//註解: 以'-->'或'--!>'結束; '<!-->'與'<!--->'亦為已結束; 未關閉者直到結尾。與dropNonText同一規則
-let RE_COMMENT = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))/y
-
-
-let _isSpace = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
-let _isLetter = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-
-
-//由標籤名之後掃到標籤結尾之'>', 屬性值引號內之'>'不算; 回傳'>'之位置, 標籤未結束者回-1
-function _tagEnd(html, i) {
-    let afterEq = false
-    for (; i < html.length; i++) {
-        let c = html[i]
-        if (c === '>') {
-            return i
-        }
-        if (afterEq && (c === '"' || c === '\'')) {
-            i = html.indexOf(c, i + 1)
-            if (i < 0) {
-                return -1
-            }
-            afterEq = false
-            continue
-        }
-        if (!_isSpace(c)) {
-            afterEq = c === '='
-        }
-    }
-    return -1
-}
-
-
-//純文字元素之內容結束處: 其結束標籤名之後; 未關閉者內容直到結尾, 回-1; plaintext無結束標籤, 內容恆直到結尾
-function _rawEnd(html, name, i) {
-    if (name === 'plaintext') {
-        return -1
-    }
-    let re = new RegExp('</' + name + '(?=[\\s/>])', 'gi')
-    re.lastIndex = i
-    return re.test(html) ? re.lastIndex : -1
-}
 
 
 //未關閉標籤之堆疊; 深度只計非IMPLIED者
@@ -228,35 +183,10 @@ function estimateNesting(html, max) {
     let stack = _mkStack()
     let deepest = 0
 
-    let i = html.indexOf('<')
-    while (i >= 0) {
+    let tag = nextTag(html, 0)
+    while (tag) {
 
-        //註解
-        RE_COMMENT.lastIndex = i
-        if (RE_COMMENT.test(html)) {
-            i = html.indexOf('<', RE_COMMENT.lastIndex)
-            continue
-        }
-
-        //'<'之後非字母者為文字; 須先於取標籤名判斷, 否則連續之'<'每個都會掃到結尾
-        let isClose = html[i + 1] === '/'
-        let from = i + (isClose ? 2 : 1)
-        if (!_isLetter(html[from])) {
-            i = html.indexOf('<', i + 1)
-            continue
-        }
-
-        //標籤名
-        let to = from
-        while (to < html.length && !_isSpace(html[to]) && html[to] !== '/' && html[to] !== '>') {
-            to += 1
-        }
-        let name = html.slice(from, to).toLowerCase()
-
-        let end = _tagEnd(html, to)
-        if (end < 0) {
-            break
-        }
+        let { name, isClose, end } = tag
         let next = end + 1
 
         let isForeign = name === 'svg' || name === 'math'
@@ -264,7 +194,7 @@ function estimateNesting(html, max) {
             stack.close(name)
         }
         else if (RAW_TEXT.has(name) && !stack.isForeign()) {
-            next = _rawEnd(html, name, next)
+            next = rawTextEnd(html, name, next)
         }
         else if (!VOID.has(name) && !SKELETON.has(name)) {
             let isSelfClosed = html[end - 1] === '/' && (isForeign || (stack.isForeign() && !HTML_IN_FOREIGN.has(name)))
@@ -277,7 +207,7 @@ function estimateNesting(html, max) {
             }
         }
 
-        i = next < 0 ? -1 : html.indexOf('<', next)
+        tag = next < 0 ? null : nextTag(html, next)
     }
 
     return deepest

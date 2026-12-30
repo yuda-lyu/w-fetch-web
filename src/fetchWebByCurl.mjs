@@ -1,10 +1,9 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import cint from 'wsemi/src/cint.mjs'
-import isestr from 'wsemi/src/isestr.mjs'
 import getUrlErrorResult from './getUrlErrorResult.mjs'
 import { fetchedAtIso } from './fetchedAt.mjs'
-import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
+import { DEFAULT_MAX_RETRIES, readRetryDelays } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import errText from './errText.mjs'
 import dropUrlAuth from './dropUrlAuth.mjs'
@@ -15,6 +14,7 @@ import { checkHttpStatus } from './httpStatus.mjs'
 import createAddressGuard, { isDerivedFetch } from './addressGuard.mjs'
 import { execCurlOf } from './fetcherSeam.mjs'
 import getCustomHeaders from './customHeaders.mjs'
+import decodeHtml from './decodeHtml.mjs'
 
 
 //預設值
@@ -41,6 +41,10 @@ let PROXY_ENVS = Object.freeze({
 
 //命令列過長而起不了curl之錯誤碼(Windows、其他平台): 網址本身過長所致, 重試必然相同
 let ARGS_TOO_LONG = ['ENAMETOOLONG', 'E2BIG']
+
+//curl輸出末兩行之換行位元組, 及redirect_url與content_type之間之分隔字樣
+let LF = 0x0a
+let TYPE_MARK = '\tcontent-type:'
 
 
 //採非同步execFile, 不可用execFileSync, 否則抓取期間會阻塞整個node event loop
@@ -77,13 +81,18 @@ function _resolveArg(u, addrs) {
 }
 
 
-//由標準輸出取出內容、轉址目標與狀態碼
-//末兩行依序為redirect_url與http_code(見--write-out); 狀態碼恆為最後一行且非空, 故可先去尾端空白
+//由標準輸出取出內容之位元組、轉址目標、內容型別與狀態碼
+//末兩行依序為「redirect_url＋TYPE_MARK＋content_type」與http_code(見--write-out)
 function _parseStdout(raw) {
-    let lines = raw.trimEnd().split('\n')
-    let httpCode = cint(lines.pop())
-    let redirectUrl = lines.pop()
-    return { html: lines.join('\n'), httpCode, redirectUrl }
+    let buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
+
+    //自尾端找換行, 只看位元組: 內容之編碼此時尚未決定
+    let atCode = buf.lastIndexOf(LF)
+    let atUrl = atCode > 0 ? buf.lastIndexOf(LF, atCode - 1) : -1
+
+    let httpCode = cint(buf.toString('latin1', atCode + 1).trim())
+    let [redirectUrl, contentType = ''] = buf.toString('utf8', atUrl + 1, Math.max(atCode, 0)).split(TYPE_MARK)
+    return { body: buf.subarray(0, Math.max(atUrl, 0)), httpCode, redirectUrl, contentType }
 }
 
 
@@ -99,7 +108,7 @@ async function _fetchHop(execCurl, args, execOpt) {
         return _parseStdout(stdout)
     }
     catch (err) {
-        if (err?.code === CURL_EXIT_REDIRECT && isestr(err.stdout)) {
+        if (err?.code === CURL_EXIT_REDIRECT && err.stdout?.length > 0) {
             let r = _parseStdout(err.stdout)
             if (_isRedirect(r)) {
                 return r
@@ -214,19 +223,20 @@ async function _runOnce(url, opt, cfg, onHttpCode) {
         let hopMs = Math.max(getRemain(), 1)
 
         //網址由參數陣列傳遞, 無命令注入風險
-        let { html, httpCode, redirectUrl } = await _fetchHop(
+        let { body, httpCode, redirectUrl, contentType } = await _fetchHop(
             execCurl,
             [
                 '-s', '--compressed', '--globoff', '-L', '--max-redirs', '0',
                 '--proto', '=http,https',
                 '--max-time', String(hopMs / 1000),
                 ...addrArgs,
-                '--write-out', '\n%{redirect_url}\n%{http_code}',
+                '--write-out', '\n%{redirect_url}' + TYPE_MARK + '%{content_type}\n%{http_code}',
                 ...headArgs,
                 u.href,
             ],
             {
-                encoding: 'utf8',
+                //取位元組, 編碼由decodeHtml依回應決定
+                encoding: 'buffer',
 
                 //子行程之逾時比--max-time多留5秒; 相加不得超過計時上限, 超過即被Node設為1毫秒而立即終止curl
                 timeout: Math.min(hopMs + 5000, MAX_TIMER_MS),
@@ -251,7 +261,7 @@ async function _runOnce(url, opt, cfg, onHttpCode) {
         }
 
         //最終回應; 未轉址者finalUrl為輸入原樣, 使呼叫端比對字串即知有無轉址; 帳密一律去除
-        return { ok: true, html, httpCode, finalUrl: dropUrlAuth(hop === 0 ? url : u.href) }
+        return { ok: true, html: decodeHtml(body, contentType), httpCode, finalUrl: dropUrlAuth(hop === 0 ? url : u.href) }
     }
 }
 
@@ -261,7 +271,8 @@ async function _runOnce(url, opt, cfg, onHttpCode) {
  *
  * 特點：
  * 純curl抓取直接回傳原始HTML字串不解析；
- * HTTP 5xx與429及curl錯誤會自動重試(線性退避3至15秒)，HTTP 4xx(429除外)則不重試；
+ * 依BOM、回應標頭、XML宣告與<meta>決定編碼後解碼，皆無者為UTF-8，規則見decodeHtml；
+ * HTTP 5xx與429及curl錯誤會自動重試(線性退避，預設3至15秒)，HTTP 4xx(429除外)則不重試；
  * 網址由execFile以參數陣列傳遞，無命令注入風險，且採非同步執行不阻塞node event loop；
  * 轉址由本函數逐跳處理(上限20次，只跟隨http與https)，每跳連線前先檢查位址並釘住：
  * 起點本身在內網者不設限，其餘轉到內網或推導而來之網址指向內網者，以reason='internal-address'失敗且不重試，規則見addressGuard
@@ -272,6 +283,8 @@ async function _runOnce(url, opt, cfg, onHttpCode) {
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Integer} [opt.timeoutMs=15000] 輸入單次嘗試最長等待毫秒整數，含全部轉址，不足1秒者以1秒計，預設15000
  * @param {Integer} [opt.maxRetries=5] 輸入失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Integer} [opt.baseDelayMs=3000] 輸入重試前等待之基數毫秒整數，第n次失敗後等待n倍，預設3000
+ * @param {Integer} [opt.maxDelayMs=15000] 輸入重試前等待之上限毫秒整數，預設15000
  * @param {String} [opt.userAgent] 輸入自訂User-Agent字串，未給時採requestIdentity.mjs之DEFAULT_UA（偽裝為Chrome，否則curl會送出自己的UA而被擋）
  * @param {String} [opt.referer] 輸入自訂Referer字串，未給時採requestIdentity.mjs之DEFAULT_REFERER
  * @param {String} [opt.acceptLanguage] 輸入自訂Accept-Language字串，未給時採requestIdentity.mjs之DEFAULT_ACCEPT_LANG
@@ -324,8 +337,8 @@ async function fetchWebByCurl(url, opt = {}) {
 
     let cfg = {
 
-        //不足1秒者以1秒計
-        totalMs: Math.min(Math.ceil(timeoutMs / 1000), CURL_MAX_TIME_S) * 1000,
+        //不足1秒者以1秒計, 其餘照所給之毫秒數; curl之--max-time可帶小數
+        totalMs: Math.min(Math.max(timeoutMs, 1000), CURL_MAX_TIME_S * 1000),
 
         defaultHeaders: [
             ['User-Agent', userAgent],
@@ -363,7 +376,7 @@ async function fetchWebByCurl(url, opt = {}) {
                     retryable: bad.retryable,
                     reason: bad.reason,
                     message: bad.message,
-                    ...(bad.retryable ? { logDetail: bad.message + ' ' + url } : {}),
+                    ...(bad.retryable ? { logDetail: bad.message + ' ' + new URL(url).href } : {}),
                 })
             }
 
@@ -391,7 +404,7 @@ async function fetchWebByCurl(url, opt = {}) {
         }
     }
 
-    let r = await withRetry(attemptOnce, { maxRetries, tag: 'fetchWebByCurl', useShowLog })
+    let r = await withRetry(attemptOnce, { maxRetries, ...readRetryDelays(opt), tag: 'fetchWebByCurl', useShowLog })
 
     if (r.ok) {
         return {

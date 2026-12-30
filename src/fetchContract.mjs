@@ -21,13 +21,13 @@ import errText from './errText.mjs'
 //依全域§8第四類契約缺陷（有A→B無B→A：兩個擴充點有邊界，第三個沒有），不需已被觀察即應修
 //
 //── 抓取器之輸出契約 ──
-//  status    'success'或'error'
+//  status    'success'或'error'; adapter之fetch另可為'skip'。其餘值不合契約
 //  成功時 html 須為非空字串（否則後續判識與解析拿到的不是HTML）
 //  失敗時 reason/message 保留其自述值
 //  其餘欄位（method、snapshot、contentKind）由既有之adapt投影，本模組不重複處置
 //
 //── 錯誤邊界 ──
-//  拋錯、reject、回傳非物件、成功卻無html → 一律轉為結構化失敗結果，絕不外洩為reject
+//  拋錯、reject、回傳非物件、status不在值域、成功卻無html → 一律轉為結構化失敗結果，絕不外洩為reject
 //
 //── 讀取契約：回傳值之欄位於本模組讀一次成一般物件，下游只讀該物件 ──
 //原本: 回傳物件原樣交給下游，adapt、runPlan各處各讀一次其欄位(status、html、method、reason、message、httpCode…)，
@@ -67,9 +67,17 @@ function checkFetched(r, reason, pre) {
         return { status: 'error', reason, message: pre + 'returned invalid result' }
     }
 
-    //僅檢核自稱成功者: 自稱失敗時其形狀由既有之summarizeFail處置
-    if (r.status !== 'success') {
+    //自稱失敗或不適用者, 其形狀由既有之summarizeFail處置
+    if (r.status === 'error' || r.status === 'skip') {
         return null
+    }
+
+    //原本: status非'success'者一律當成自稱失敗
+    //為何不足: 缺漏或拼錯之status與「正常之失敗」無從區分, adapter之fetch寫錯時靜默改用爬蟲
+    //現在: 值域外之status為不合契約(adapter者回adapter-fetch-error而停止)
+    //安裝方須配合: adapter之fetch回傳之status須恰為'success'、'error'或'skip'
+    if (r.status !== 'success') {
+        return { status: 'error', reason, message: pre + 'returned invalid status' }
     }
 
     if (!isestr(r.html)) {

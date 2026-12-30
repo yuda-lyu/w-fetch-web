@@ -155,21 +155,160 @@ describe('runCamofoxAttempt之清理與行為(假server腳本)', function() {
         assert.strict.deepEqual(r, rr, `elapsed ${ms}ms`)
     })
 
-    it('spawn失敗(找不到node)時回camofox-error, 不成為未處理之error事件', async function() {
+    it('spawn失敗(工作目錄不存在)時回camofox-error且不重試, 不成為未處理之error事件', async function() {
+        let t0 = Date.now()
+        let t = await runAttempt({}, { serverStartTimeoutMs: 30000, camofoxServer: path.join(FD_TMP, 'none', 'server.js') })
+        let ms = Date.now() - t0
+        let r = [t.ok, t.reason, /^camofox server spawn failed: .*ENOENT/.test(t.message), t.launchCode, t.retryable, ms < 20000]
+        let rr = [false, 'camofox-error', true, 'E_SPAWN', false, true]
+        assert.strict.deepEqual(r, rr, `${t.message} elapsed ${ms}ms`)
+    })
+
+    it('PATH上沒有node時仍以目前行程之node起server', async function() {
+        let envFile = path.join(FD_TMP, 'exec-path.json')
         let pathOld = process.env.PATH
         process.env.PATH = ''
         let t
-        let t0 = Date.now()
         try {
-            t = await runAttempt({}, { serverStartTimeoutMs: 30000 })
+            t = await runAttempt({ envFile })
         }
         finally {
             process.env.PATH = pathOld
         }
-        let ms = Date.now() - t0
-        let r = [t.ok, t.reason, t.message.startsWith('camofox server spawn failed: '), ms < 20000]
-        let rr = [false, 'camofox-error', true, true]
-        assert.strict.deepEqual(r, rr, `${t.message} elapsed ${ms}ms`)
+        let r = [t.ok, t.message, JSON.parse(fs.readFileSync(envFile, 'utf8')).execPath]
+        let rr = [true, undefined, process.execPath]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('目前行程非由node執行檔執行者(Electron、打包成單一執行檔), 改以PATH上之node', function() {
+        let paths = [
+            'C:\\Program Files\\nodejs\\node.exe', '/usr/local/bin/node', '/usr/bin/nodejs', 'D:/x/NODE.EXE',
+            'C:\\apps\\my-node.exe', 'C:\\apps\\electron.exe', '/opt/app/mynode', '/opt/node/app', '/opt/app/node.app',
+        ]
+        let r = paths.map((v) => camofoxAttempt.getNodePath(v))
+        let rr = [...paths.slice(0, 4), 'node', 'node', 'node', 'node', 'node']
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('server起動後隨即結束者即刻回報離開碼, 不等serverStartTimeoutMs, 亦不重試', async function() {
+        let r = []
+        for (let exitCode of [3, 0]) {
+            let t0 = Date.now()
+            let t = await runAttempt({ exitCode }, { serverStartTimeoutMs: 30000 })
+            r.push([t, Date.now() - t0 < 20000])
+        }
+        let rr = [3, 0].map((v) => [{ ok: false, retryable: false, reason: 'camofox-error', message: `camofox server exited during startup (exit code ${v})`, launchCode: 'E_SPAWN' }, true])
+        assert.strict.deepEqual(r, rr)
+    })
+
+    //就緒之探測請求本身有15秒上限: 只靠下一次探測才得知行程已不在者, 須等到該上限
+    it('行程起不來或已自行結束者, 該埠之探測請求卡住時亦即刻回報', async function() {
+        let port = await freePort()
+        let svr = http.createServer(() => {})
+        await new Promise((resolve) => svr.listen(port, '127.0.0.1', resolve))
+        let r = []
+        try {
+            for (let [mode, cfg] of [[{}, { camofoxServer: path.join(FD_TMP, 'none', 'server.js') }], [{ exitCode: 3 }, {}]]) {
+                let t0 = Date.now()
+                let t = await runAttempt(mode, { port, serverStartTimeoutMs: 60000, ...cfg })
+                r.push([t.launchCode, t.retryable, Date.now() - t0 < 10000])
+            }
+        }
+        finally {
+            svr.closeAllConnections()
+            await new Promise((resolve) => svr.close(resolve))
+        }
+        assert.strict.deepEqual(r, [['E_SPAWN', false, true], ['E_SPAWN', false, true]])
+    })
+
+    it('行程已結束者回傳後不再探測該埠', async function() {
+        let port = await freePort()
+        let n = 0
+        let svr = http.createServer((req, res) => {
+            n += 1
+            res.writeHead(503)
+            res.end()
+        })
+        await new Promise((resolve) => svr.listen(port, '127.0.0.1', resolve))
+        let t
+        let nEnd
+        try {
+            t = await runAttempt({ exitCode: 3 }, { port, serverStartTimeoutMs: 60000 })
+            nEnd = n
+
+            //探測之間隔為0.3秒, 未停止者此期間約再探測6次; 容許回傳當下尚在途中之1次
+            await new Promise((resolve) => setTimeout(resolve, 2000))
+        }
+        finally {
+            await new Promise((resolve) => svr.close(resolve))
+        }
+        assert.strict.deepEqual([t.launchCode, nEnd > 0, n - nEnd <= 1], ['E_SPAWN', true, true], String([nEnd, n]))
+    })
+
+    it('server被訊號終止者回報訊號名稱', async function() {
+        if (process.platform === 'win32') {
+
+            //Windows沒有訊號: 自行終止者得離開碼1
+            this.skip()
+        }
+        let t = await runAttempt({ exitCode: 'SIGKILL' }, { serverStartTimeoutMs: 60000 })
+        assert.strict.deepEqual([t.message, t.retryable], ['camofox server exited during startup (signal SIGKILL)', false])
+    })
+
+    it('本次起之server因埠被占用而結束, 而該埠已有可用之server者照常進行', async function() {
+        let port = await freePort()
+        let snapshot = '- paragraph: ' + 'y'.repeat(300)
+        let svr = http.createServer((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(req.method === 'POST' ? { tabId: 't1' } : { snapshot, totalChars: snapshot.length }))
+        })
+        await new Promise((resolve) => svr.listen(port, '127.0.0.1', resolve))
+        let t
+        try {
+            t = await runAttempt({ exitCode: 1 }, { port })
+        }
+        finally {
+            await new Promise((resolve) => svr.close(resolve))
+        }
+        assert.strict.deepEqual([t.ok, t.snapshot === snapshot], [true, true])
+    })
+
+    it('server未報totalChars者以取得內容之長度計字數', async function() {
+        let long = '- paragraph: ' + 'x'.repeat(300)
+        let short = '- paragraph: a'
+        let a = await runAttempt({ snapshot: { snapshot: long } }, { snapshotRetries: 1 })
+        let b = await runAttempt({ snapshot: { snapshot: short } })
+        let c = await runAttempt({ snapshot: { snapshot: long, totalChars: null } })
+        let r = [[a.ok, a.snapshot === long, a.snapshotChars], [b.ok, b.reason, b.message, b.retryable], [c.ok, c.snapshotChars]]
+        let rr = [[true, true, long.length], [false, 'camofox-empty', `camofox snapshot empty (${short.length} chars)`, false], [true, long.length]]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('內容恰為最低有效字數者算取得, 少一字者不算', async function() {
+        let r = []
+        for (let n of [50, 49]) {
+            let t = await runAttempt({ snapshot: { snapshot: '- paragraph: '.padEnd(n, 'a') } })
+            r.push([t.ok, t.snapshotChars, t.reason])
+        }
+        assert.strict.deepEqual(r, [[true, 50, undefined], [false, undefined, 'camofox-empty']])
+    })
+
+    it('server未報totalChars而內容已足量者不重取', async function() {
+        let logFile = path.join(FD_TMP, 'req-nototal.log')
+        await runAttempt({ logFile, snapshot: { snapshot: '- paragraph: ' + 'x'.repeat(300) } }, { snapshotRetries: 3 })
+        let n = fs.readFileSync(logFile, 'utf8').split('\n').filter((l) => l.includes('/snapshot')).length
+        assert.strict.deepEqual(n, 1)
+    })
+
+    it('所報totalChars與內容長度不符者為未取完, 可重試, 不論所報之值大小', async function() {
+        let long = '- paragraph: ' + 'x'.repeat(300)
+        let r = []
+        for (let totalChars of [0, 10, 999]) {
+            let t = await runAttempt({ snapshot: { snapshot: long, totalChars } })
+            r.push([t.ok, t.reason, t.message, t.retryable])
+        }
+        let one = [false, 'camofox-error', 'camofox snapshot incomplete, content not fully retrieved: page changed while being read', undefined]
+        assert.strict.deepEqual(r, [one, one, one])
     })
 
     it('每次嘗試之sessionKey相異(同一毫秒內亦不重複)', async function() {
@@ -189,8 +328,9 @@ describe('runCamofoxAttempt之清理與行為(假server腳本)', function() {
         let thin = { totalChars: 14, snapshot: '- paragraph: a' }
         let off = await captureStderr(() => runAttempt({ snapshot: thin }, { snapshotRetries: 1, useShowLog: false }))
         let on = await captureStderr(() => runAttempt({ snapshot: thin }, { snapshotRetries: 1 }))
-        let r = [off.includes('[fetchWebByCamofox]'), on.includes('[fetchWebByCamofox] snapshot 1 only 14 chars')]
-        let rr = [false, true]
+        let none = await captureStderr(() => runAttempt({ snapshot: { ok: true } }, { snapshotRetries: 1 }))
+        let r = [off.includes('[fetchWebByCamofox]'), on.includes('[fetchWebByCamofox] snapshot 1 only 14 chars'), none.includes('[fetchWebByCamofox] snapshot 1 only 0 chars')]
+        let rr = [false, true, true]
         assert.strict.deepEqual(r, rr)
     })
 

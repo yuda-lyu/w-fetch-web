@@ -5,6 +5,8 @@ import extractHtmlTitle from '../src/extractHtmlTitle.mjs'
 import inspectHtml from '../src/inspectHtml.mjs'
 import snapshotToHtml from '../src/snapshotToHtml.mjs'
 import { estimateNesting } from '../src/nestingDepth.mjs'
+import decodeHtml from '../src/decodeHtml.mjs'
+import logText from '../src/logText.mjs'
 import { defaultAdapters } from '../src/fetchWeb.mjs'
 
 
@@ -39,6 +41,11 @@ let SITES = [
     ['parseBloomberg', (html) => bloomberg(html, URL_ANY), [...HTML_PIECES, '<script id="__NEXT_DATA__" ', '<script id="__NEXT_DATA__">']],
     ['parseGelonghui', (html) => gelonghui(html, URL_ANY), [...HTML_PIECES, 'articleDetail:{', 'articleDetail:{content:"', 'content:"', '\\']],
     ['snapshotToHtml', (s) => snapshotToHtml(s, 't'), ['- paragraph: ', '- text: "', '- strong: a ', '- heading "', '  ', '\n', '"', '[level=1]', '- text: a' + ' '.repeat(3)]],
+
+    //編碼之判定只看前64KB, 故不受長度影響; 其內之比對仍須為線性
+    ['decodeHtml', (s) => decodeHtml(Buffer.from(s)), [...HTML_PIECES, '<meta ', '<meta a', '<meta charset=', '<meta charset="', '<meta charset="x">', '<meta http-equiv="content-type" content="charset=', '<?xml ', '<?xml encoding=', '<?xml encoding="', 'a=', 'a']],
+    ['decodeHtml(內容型別)', (s) => decodeHtml(Buffer.from('a'), s), ['charset', 'charset=', 'charset="', 'charset = ', ' ']],
+    ['logText', logText, ['http:', 'https://a/?', 'https://a/?b ', 'https://u@', '?', '#', 'token=', ' ']],
 ]
 
 
@@ -201,7 +208,8 @@ describe('掃描改寫後之判定', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('snapshot之「角色: 文字」各式: 引號、空白與換行字元之處置不因改寫而異', function() {
+    //外層引號只在首尾同種成對時去除; 只有一側者為內文本身之引號, 照留
+    it('snapshot之「角色: 文字」各式: 引號、空白與換行字元之處置', function() {
         let LS = String.fromCharCode(0x2028)
         let cases = [
             ['paragraph: a "b"', '<p>a &quot;b&quot;</p>'],
@@ -213,11 +221,11 @@ describe('掃描改寫後之判定', function() {
             ['listitem:  a', '<li>a</li>'],
             ['listitem', ''],
             ['strong: "a"', '<strong>a</strong>'],
-            ['strong: a"', '<strong>a</strong>'],
+            ['strong: a"', '<strong>a&quot;</strong>'],
             ['strong: "', '<strong>&quot;</strong>'],
             ['strong: a' + LS + 'b', ''],
-            ['emphasis: "a b', '<em>a b</em>'],
-            ['text: ""a""', '<span>&quot;a&quot;</span>'],
+            ['emphasis: "a b', '<em>&quot;a b</em>'],
+            ['text: ""a""', '<span>&quot;&quot;a&quot;&quot;</span>'],
             ['text:', ''],
         ]
         let r = cases.map(([line]) => [line, snapshotToHtml('- ' + line, 't').replace(/^.*<h1>t<\/h1>\n?|<\/article>.*$/gs, '')])

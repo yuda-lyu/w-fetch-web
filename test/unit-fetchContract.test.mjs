@@ -2,6 +2,8 @@ import './tools/noBrowser.mjs'
 import assert from 'assert'
 import { checkFetched, runFetchSafely } from '../src/fetchContract.mjs'
 import { adapt } from '../src/finalizeResult.mjs'
+import fetchWeb from '../src/fetchWeb.mjs'
+import { htmlArticle } from './tools/serverForTest.mjs'
 import { throwingGetter, flipGetter, countingGetter } from './tools/hostile.mjs'
 
 
@@ -67,6 +69,60 @@ describe('checkFetched', function() {
             checkFetched({ status: 'skip' }, REASON, PRE),
         ]
         let rr = [null, null]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    //README〈站台註冊〉: fetch之回傳不合契約者回adapter-fetch-error而停止
+    it('status非success、error、skip者(含缺漏、大小寫不同與非字串): 回error與invalid status之訊息', function() {
+        let r = [{}, { html: HTML }, { status: 'ok', html: HTML }, { status: 'Success', html: HTML }, { status: '', html: HTML }, { status: true, html: HTML }, { status: null }]
+            .map((v) => checkFetched(v, REASON, PRE))
+        let rr = Array(7).fill({ status: 'error', reason: REASON, message: 'curl returned invalid status' })
+        assert.strict.deepEqual(r, rr)
+    })
+
+})
+
+
+describe('status不合契約時之後續', function() {
+
+    //被替身取代之部分: 四個抓取器(只計次, 皆回可解析之頁面)
+    let runWeb = async (fetched, extra = {}) => {
+        let used = []
+        let mk = (method) => async (url) => {
+            used.push(method)
+            return { status: 'success', url, html: htmlArticle, contentKind: 'raw', httpCode: 200, method, attempts: 1 }
+        }
+        let _fetchers = { curl: mk('curl'), playwrightHeadless: mk('playwright-headless'), playwrightHead: mk('playwright-headed'), camofox: mk('camofox') }
+        let adapters = [{ id: 'a', match: /example/, fetch: async () => fetched, ...extra }]
+        let t = await fetchWeb('https://example.invalid/a', { adapters, useShowLog: false, _fetchers })
+        return [t.status, t.reason, t.message, used]
+    }
+
+    it('adapter之fetch: 回adapter-fetch-error而停止, 不論fallback為何皆不改用爬蟲', async function() {
+        let r = [
+            await runWeb({ html: htmlArticle }),
+            await runWeb({ status: 'ok', html: htmlArticle }, { fallback: true }),
+            await runWeb({ status: 'ok', html: htmlArticle }, { fallback: false }),
+        ]
+        let rr = Array(3).fill(['error', 'adapter-fetch-error', 'adapter a fetch returned invalid status', []])
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('對照: skip改用爬蟲, error依fallback', async function() {
+        let r = [
+            await runWeb({ status: 'skip' }),
+            await runWeb({ status: 'error', reason: 'x', message: 'm' }),
+            await runWeb({ status: 'error', reason: 'x', message: 'm' }, { fallback: false }),
+        ].map((v) => [v[0], v[3]])
+        let rr = [['success', ['curl']], ['success', ['curl']], ['error', []]]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('抓取器: 該階記為失敗並續行下一階', async function() {
+        let ok = async (url) => ({ status: 'success', url, html: htmlArticle, contentKind: 'raw', httpCode: 200, method: 'playwright-headless', attempts: 1 })
+        let t = await fetchWeb('https://example.invalid/a', { useShowLog: false, _fetchers: { curl: async () => ({ html: htmlArticle }), playwrightHeadless: ok } })
+        let r = [t.status, t.method, t.attempts.map((v) => [v.status, v.reason, v.message])[0]]
+        let rr = ['success', 'playwright-headless', ['failed', 'fetcher-error', 'curl returned invalid status']]
         assert.strict.deepEqual(r, rr)
     })
 

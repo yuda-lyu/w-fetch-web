@@ -2,7 +2,7 @@ import wpw from 'w-playwright'
 import isestr from 'wsemi/src/isestr.mjs'
 import getUrlErrorResult from './getUrlErrorResult.mjs'
 import { fetchedAtIso } from './fetchedAt.mjs'
-import { DEFAULT_MAX_RETRIES } from './getRetryWaitMs.mjs'
+import { DEFAULT_MAX_RETRIES, readRetryDelays } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import navigateWithRedirectWait from './navigateWithRedirectWait.mjs'
 import extractPageContent from './extractPageContent.mjs'
@@ -97,8 +97,14 @@ async function _runOnce(url, opt, cfg, o) {
         }
         else {
             resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: o.navTimeout })
-            await page.waitForTimeout(o.postWait)
         }
+
+        //導航(含等待轉址)後之等待
+        //原本: 等待轉址者不等, opt.postNavigationWaitMs對它無作用
+        //為何不足: 轉址後之頁面若於載入後才以腳本補上內容, 呼叫端沒有辦法多等
+        //現在: 兩種導航皆等
+        //安裝方須配合: waitForRedirect者每次多等該毫秒數(預設無頭3000、有頭5000), 不需要者給postNavigationWaitMs:0
+        await page.waitForTimeout(o.postWait)
 
         //位址檢查須先於HTTP狀態: 轉到內網而回4xx、5xx者, 歸因是走到內網而非站方回應異常
         fail = await guard.next(page.url())
@@ -194,6 +200,7 @@ async function runPlaywright(url, opt, cfg) {
     //會使失敗的browser在退避的3至15秒期間繼續存活
     let r = await withRetry(() => _runOnce(url, opt, cfg, { navTimeout, postWait, waitForRedirect }), {
         maxRetries,
+        ...readRetryDelays(opt),
         tag: cfg.logName,
         useShowLog,
     })

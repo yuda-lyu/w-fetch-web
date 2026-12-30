@@ -52,6 +52,12 @@ describe('巢狀層數之估算', function() {
         assert.strict.deepEqual(r, cases)
     })
 
+    it('純文字元素之結束由其開標籤之後找起, 其前之同名結束標籤不算', function() {
+        let r = estimate('</title><b><title><b></title><i>')
+        let rr = 2
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('文字中之小於符號與註解之後照常續掃', function() {
         let cases = [
             ['<b><!--x--><i>', 2],

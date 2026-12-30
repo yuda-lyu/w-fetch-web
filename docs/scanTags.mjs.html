@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>scanTags.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFetchWeb">WFetchWeb</a></li><li><a href="global.html#adapt">adapt</a></li><li><a href="global.html#buildBaseUrl">buildBaseUrl</a></li><li><a href="global.html#buildPlan">buildPlan</a></li><li><a href="global.html#buildServerEnv">buildServerEnv</a></li><li><a href="global.html#checkFetched">checkFetched</a></li><li><a href="global.html#checkHttpStatus">checkHttpStatus</a></li><li><a href="global.html#copyOpt">copyOpt</a></li><li><a href="global.html#createAddressGuard">createAddressGuard</a></li><li><a href="global.html#createBrowserAddressGuard">createBrowserAddressGuard</a></li><li><a href="global.html#decodeHtml">decodeHtml</a></li><li><a href="global.html#dropNonText">dropNonText</a></li><li><a href="global.html#dropUrlAuth">dropUrlAuth</a></li><li><a href="global.html#errText">errText</a></li><li><a href="global.html#escHtml">escHtml</a></li><li><a href="global.html#estimateNesting">estimateNesting</a></li><li><a href="global.html#estimateVisibleText">estimateVisibleText</a></li><li><a href="global.html#execCurlOf">execCurlOf</a></li><li><a href="global.html#extractHtmlTitle">extractHtmlTitle</a></li><li><a href="global.html#extractPageContent">extractPageContent</a></li><li><a href="global.html#fetchMsn">fetchMsn</a></li><li><a href="global.html#fetchWeb">fetchWeb</a></li><li><a href="global.html#fetchWebByCamofox">fetchWebByCamofox</a></li><li><a href="global.html#fetchWebByCurl">fetchWebByCurl</a></li><li><a href="global.html#fetchWebByPlaywrightHead">fetchWebByPlaywrightHead</a></li><li><a href="global.html#fetchWebByPlaywrightHeadless">fetchWebByPlaywrightHeadless</a></li><li><a href="global.html#fetchedAtIso">fetchedAtIso</a></li><li><a href="global.html#fetchedAtLocal">fetchedAtLocal</a></li><li><a href="global.html#fetcherOf">fetcherOf</a></li><li><a href="global.html#finalize">finalize</a></li><li><a href="global.html#findAdapter">findAdapter</a></li><li><a href="global.html#findBrowsers">findBrowsers</a></li><li><a href="global.html#findOrphans">findOrphans</a></li><li><a href="global.html#getBrowserPageOptions">getBrowserPageOptions</a></li><li><a href="global.html#getCurlIdentity">getCurlIdentity</a></li><li><a href="global.html#getCustomHeaders">getCustomHeaders</a></li><li><a href="global.html#getDeepText">getDeepText</a></li><li><a href="global.html#getDomDepth">getDomDepth</a></li><li><a href="global.html#getHtmlTitleText">getHtmlTitleText</a></li><li><a href="global.html#getNodePath">getNodePath</a></li><li><a href="global.html#getOptArr">getOptArr</a></li><li><a href="global.html#getOptBool">getOptBool</a></li><li><a href="global.html#getOptChecked">getOptChecked</a></li><li><a href="global.html#getOptFun">getOptFun</a></li><li><a href="global.html#getOptObj">getOptObj</a></li><li><a href="global.html#getOptP0Int">getOptP0Int</a></li><li><a href="global.html#getOptPInt">getOptPInt</a></li><li><a href="global.html#getOptPort">getOptPort</a></li><li><a href="global.html#getOptStr">getOptStr</a></li><li><a href="global.html#getRequestIdentity">getRequestIdentity</a></li><li><a href="global.html#getRetryWaitMs">getRetryWaitMs</a></li><li><a href="global.html#getUrlErrorResult">getUrlErrorResult</a></li><li><a href="global.html#htmlToText">htmlToText</a></li><li><a href="global.html#inspectHtml">inspectHtml</a></li><li><a href="global.html#internalMessage">internalMessage</a></li><li><a href="global.html#isDerivedFetch">isDerivedFetch</a></li><li><a href="global.html#isFatalLaunchCode">isFatalLaunchCode</a></li><li><a href="global.html#isInternalHost">isInternalHost</a></li><li><a href="global.html#isInternalResolved">isInternalResolved</a></li><li><a href="global.html#isInternalUrl">isInternalUrl</a></li><li><a href="global.html#isValidAdapter">isValidAdapter</a></li><li><a href="global.html#isValidDetector">isValidDetector</a></li><li><a href="global.html#isValidUrl">isValidUrl</a></li><li><a href="global.html#joinSnapshot">joinSnapshot</a></li><li><a href="global.html#logText">logText</a></li><li><a href="global.html#lookupOf">lookupOf</a></li><li><a href="global.html#matchMsn">matchMsn</a></li><li><a href="global.html#meetsMinContent">meetsMinContent</a></li><li><a href="global.html#navigateWithRedirectWait">navigateWithRedirectWait</a></li><li><a href="global.html#nextTag">nextTag</a></li><li><a href="global.html#normalizeDetector">normalizeDetector</a></li><li><a href="global.html#normalizeParsed">normalizeParsed</a></li><li><a href="global.html#parseArticle">parseArticle</a></li><li><a href="global.html#parseBloomberg">parseBloomberg</a></li><li><a href="global.html#parseGelonghui">parseGelonghui</a></li><li><a href="global.html#rawTextEnd">rawTextEnd</a></li><li><a href="global.html#readAdapter">readAdapter</a></li><li><a href="global.html#readAdapterFlags">readAdapterFlags</a></li><li><a href="global.html#readAdapterList">readAdapterList</a></li><li><a href="global.html#readDetector">readDetector</a></li><li><a href="global.html#readDetectors">readDetectors</a></li><li><a href="global.html#readNavTimeout">readNavTimeout</a></li><li><a href="global.html#readRedirectTarget">readRedirectTarget</a></li><li><a href="global.html#readRetryDelays">readRetryDelays</a></li><li><a href="global.html#requiresCamofox">requiresCamofox</a></li><li><a href="global.html#requiresHeaded">requiresHeaded</a></li><li><a href="global.html#requiresHeadless">requiresHeadless</a></li><li><a href="global.html#requiresJsRedirect">requiresJsRedirect</a></li><li><a href="global.html#resolveCamofoxDriver">resolveCamofoxDriver</a></li><li><a href="global.html#resolveCamofoxServer">resolveCamofoxServer</a></li><li><a href="global.html#ruleUrl">ruleUrl</a></li><li><a href="global.html#runCamofoxAttempt">runCamofoxAttempt</a></li><li><a href="global.html#runFetchSafely">runFetchSafely</a></li><li><a href="global.html#runPlan">runPlan</a></li><li><a href="global.html#runPlaywright">runPlaywright</a></li><li><a href="global.html#snapshotToHtml">snapshotToHtml</a></li><li><a href="global.html#summarizeFail">summarizeFail</a></li><li><a href="global.html#wantsFallback">wantsFallback</a></li><li><a href="global.html#wantsInspect">wantsInspect</a></li><li><a href="global.html#withRetry">withRetry</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">scanTags.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>//原始HTML字串之標籤掃描, 供巢狀層數估算與&lt;body>切取共用, 不對外匯出
+//
+//略過註解; 屬性值引號內之'&lt;'與'>'不算標籤; 皆為單趟, 處理時間與輸入長度成正比
+
+
+//內容為純文字者, 其內之標籤不成為元素
+//noscript與template不在此列: 本套件之解析未開啟scripting, 兩者之內容照樣建成元素
+let RAW_TEXT = new Set('script style textarea title xmp iframe noembed noframes plaintext'.split(' '))
+
+//註解: 以'-->'或'--!>'結束; '&lt;!-->'與'&lt;!--->'亦為已結束; 未關閉者直到結尾。與dropNonText同一規則
+let RE_COMMENT = /&lt;!--(?:-?>|[\s\S]*?(?:--!?>|$))/y
+
+
+let _isSpace = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f'
+let _isLetter = (c) => (c >= 'a' &amp;&amp; c &lt;= 'z') || (c >= 'A' &amp;&amp; c &lt;= 'Z')
+
+
+//由標籤名之後掃到標籤結尾之'>', 屬性值引號內之'>'不算; 回傳'>'之位置, 標籤未結束者回-1
+function _tagEnd(html, i) {
+    let afterEq = false
+    for (; i &lt; html.length; i++) {
+        let c = html[i]
+        if (c === '>') {
+            return i
+        }
+        if (afterEq &amp;&amp; (c === '"' || c === '\'')) {
+            i = html.indexOf(c, i + 1)
+            if (i &lt; 0) {
+                return -1
+            }
+            afterEq = false
+            continue
+        }
+        if (!_isSpace(c)) {
+            afterEq = c === '='
+        }
+    }
+    return -1
+}
+
+
+/**
+ * 取得指定位置起之下一個標籤
+ *
+ * @param {String} html 輸入HTML字串
+ * @param {Integer} from 輸入起始位置整數，須在標籤與註解之外
+ * @returns {Object|null} 回傳{name,isClose,start,end}，name為小寫標籤名，start與end為'&lt;'與'>'之位置；沒有下一個標籤，或標籤未結束者回傳null
+ * @example
+ *
+ * import { nextTag } from './src/scanTags.mjs'
+ *
+ * console.log(nextTag('&lt;!-- &lt;a> -->b&lt;P title="1>0">', 0))
+ * // => { name: 'p', isClose: false, start: 13, end: 27 }
+ *
+ */
+function nextTag(html, from) {
+
+    let i = html.indexOf('&lt;', from)
+    while (i >= 0) {
+
+        //註解
+        RE_COMMENT.lastIndex = i
+        if (RE_COMMENT.test(html)) {
+            i = html.indexOf('&lt;', RE_COMMENT.lastIndex)
+            continue
+        }
+
+        //'&lt;'之後非字母者為文字; 須先於取標籤名判斷, 否則連續之'&lt;'每個都會掃到結尾
+        let isClose = html[i + 1] === '/'
+        let at = i + (isClose ? 2 : 1)
+        if (!_isLetter(html[at])) {
+            i = html.indexOf('&lt;', i + 1)
+            continue
+        }
+
+        //標籤名
+        let to = at
+        while (to &lt; html.length &amp;&amp; !_isSpace(html[to]) &amp;&amp; html[to] !== '/' &amp;&amp; html[to] !== '>') {
+            to += 1
+        }
+
+        let end = _tagEnd(html, to)
+        return end &lt; 0 ? null : { name: html.slice(at, to).toLowerCase(), isClose, start: i, end }
+    }
+
+    return null
+}
+
+
+/**
+ * 取得純文字元素之內容結束處，即其結束標籤名之後
+ *
+ * @param {String} html 輸入HTML字串
+ * @param {String} name 輸入小寫標籤名字串
+ * @param {Integer} from 輸入內容起始位置整數
+ * @returns {Integer} 回傳位置整數，未關閉者與plaintext（無結束標籤）回傳-1
+ */
+function rawTextEnd(html, name, from) {
+    if (name === 'plaintext') {
+        return -1
+    }
+    let re = new RegExp('&lt;/' + name + '(?=[\\s/>])', 'gi')
+    re.lastIndex = from
+    return re.test(html) ? re.lastIndex : -1
+}
+
+
+export {
+    RAW_TEXT,
+    nextTag,
+    rawTextEnd
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 17:54:57 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

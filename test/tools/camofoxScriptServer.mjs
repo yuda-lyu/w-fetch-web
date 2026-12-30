@@ -27,7 +27,8 @@ import { spawn } from 'child_process'
 //  closeFault  關閉分頁(DELETE)之狀況: 'drop'毀斷連線; 數字則延遲此毫秒才回應
 //  host        指定監聽位址(未給則不指定, 涵蓋127.0.0.1與::1)
 //  hostFile    逐列寫入收到之請求所帶之Host標頭(即受測物連線所用之主機與埠), 供驗證連線位址
-//  envFile    啟動時把本行程所收到之環境變數寫入該檔{crash,port,bind,handler}(未設者為null):
+//  exitCode    啟動後隨即結束(不監聽), 數字為離開碼, 字串為訊號名稱
+//  envFile    啟動時把本行程之執行檔execPath與所收到之環境變數寫入該檔{crash,port,bind,handler}(未設者為null):
 //              crash=CAMOFOX_CRASH_REPORT_ENABLED, port=CAMOFOX_PORT, bind=CAMOFOX_BIND_HOST, handler=HANDLER_TIMEOUT_MS,
 //              供驗證受測物交給camofox server之環境(當機回報開關、綁定位址、單次請求之上限)。
 //              被fake掉者: camofox server對這些環境變數之實際處置(本檔只記錄收到之值, 不實作其行為)
@@ -53,7 +54,16 @@ if (mode.envFile) {
         port: process.env.CAMOFOX_PORT ?? null,
         bind: process.env.CAMOFOX_BIND_HOST ?? null,
         handler: process.env.HANDLER_TIMEOUT_MS ?? null,
+        execPath: process.execPath,
     }))
+}
+
+
+if (mode.exitCode !== undefined) {
+    if (typeof mode.exitCode === 'string') {
+        process.kill(process.pid, mode.exitCode)
+    }
+    process.exit(mode.exitCode)
 }
 
 

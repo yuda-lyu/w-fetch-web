@@ -13,7 +13,18 @@
 //此前linkedin的兩組寫法不同(轉址提取用寬、路由用窄)而無理由——同一站台同一份知識,
 //已統一為寬。新增條目時先問「這份知識屬於整個註冊網域，還是只屬於這個子網域」
 
+//
+//各組一律以ruleUrl取得之書寫比對, 使前後空白、大寫主機等有效而少見之書寫亦對得上
+
 import isInternalHost from './isInternalHost.mjs'
+import ruleUrl from './ruleUrl.mjs'
+
+
+//網址是否命中清單中任一規則
+function _hitAny(patterns, url) {
+    let s = ruleUrl(url)
+    return patterns.some((p) => p.test(s))
+}
 
 
 //判識C, 已知須Playwright有頭模式之網站(headless無法正確渲染內容)
@@ -34,7 +45,7 @@ let HEADED_REQUIRED_PATTERNS = [
  *
  */
 function requiresHeaded(url) {
-    return HEADED_REQUIRED_PATTERNS.some((p) => p.test(url))
+    return _hitAny(HEADED_REQUIRED_PATTERNS, url)
 }
 
 
@@ -56,7 +67,7 @@ let CAMOFOX_REQUIRED_PATTERNS = [
  *
  */
 function requiresCamofox(url) {
-    return CAMOFOX_REQUIRED_PATTERNS.some((p) => p.test(url))
+    return _hitAny(CAMOFOX_REQUIRED_PATTERNS, url)
 }
 
 
@@ -91,7 +102,7 @@ let JS_REDIRECT_PATTERNS = [
  *
  */
 function requiresJsRedirect(url) {
-    return JS_REDIRECT_PATTERNS.some((p) => p.test(url))
+    return _hitAny(JS_REDIRECT_PATTERNS, url)
 }
 
 
@@ -113,7 +124,7 @@ let HEADLESS_REQUIRED_PATTERNS = [
  *
  */
 function requiresHeadless(url) {
-    return HEADLESS_REQUIRED_PATTERNS.some((p) => p.test(url))
+    return _hitAny(HEADLESS_REQUIRED_PATTERNS, url)
 }
 
 
@@ -152,11 +163,43 @@ function _classifyTarget(target) {
 }
 
 
+//是否為絕對網址(任何協定)
+function _isAbsUrl(s) {
+    try {
+        return new URL(s).href !== ''
+    }
+    catch {
+        return false
+    }
+}
+
+
+//取出參數所帶之目標; 值已由URLSearchParams解碼一次
+//
+//原本: 一律再解碼一次
+//為何不足: 目標網址自身之百分比編碼亦被解開, 參數值內之%26、%23、%2F成為分隔符, 抓到的是另一個網址
+//現在: 只解一次; 確為雙重編碼(解一次後仍不是絕對網址, 再解一次才是)者才解第二次
+function _decodeTarget(value) {
+    if (_isAbsUrl(value)) {
+        return value
+    }
+    try {
+        let again = decodeURIComponent(value)
+        return _isAbsUrl(again) ? again : value
+    }
+    catch {
+
+        //非合法百分比序列(如解碼一次後為'%')
+        return value
+    }
+}
+
+
 /**
  * 由轉址服務之網址中讀取其query參數所帶之真實網址，並判別是否指向內網
  *
- * 僅處理已知會把目標網址放在query參數之服務；取出後之值已由URLSearchParams解碼一次，
- * 再解一次以處理雙重編碼，若該值非合法百分比序列則退回僅解碼一次之結果。
+ * 僅處理已知會把目標網址放在query參數之服務；參數值只解碼一次，
+ * 解碼後仍不是絕對網址而再解一次才是者（雙重編碼）才解第二次。
  *
  * 原本: 目標指向內網時回傳null，與「未命中」無從區分，fetchWeb因此改以原網址走一般流程
  * 為何不足: 原網址之站方仍可能把抓取器轉到該內網位址
@@ -176,24 +219,12 @@ function _classifyTarget(target) {
  *
  */
 function readRedirectTarget(url) {
+    let s = ruleUrl(url)
     for (let { match, param } of URL_PARAM_PATTERNS) {
-        if (match.test(url)) {
-            let u = new URL(url)
-            let target = u.searchParams.get(param)
+        if (match.test(s)) {
+            let target = new URL(s).searchParams.get(param)
             if (target) {
-
-                //searchParams.get已解碼一次, 此處再解一次是為處理雙重編碼之轉址服務;
-                //但對合法卻非法百分比序列之值(如url=%25解碼後為'%')會拋URIError,
-                //而本函數不得使fetchWeb reject, 故攔下並退回僅解碼一次之值
-                let out = target
-                try {
-                    out = decodeURIComponent(target)
-                }
-                catch {
-                    out = target
-                }
-
-                return _classifyTarget(out)
+                return _classifyTarget(_decodeTarget(target))
             }
         }
     }

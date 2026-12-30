@@ -74,6 +74,18 @@ describe('fetchWebByPlaywrightHeadless', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    //真瀏覽器之版面(display、white-space、插槽放入之節點); 各種組成之案例見unit-getDeepText
+    it('正文位於shadow root之頁面: 並列文字、區塊邊界與插槽內容皆取得', async function() {
+        if (!chromeOk) {
+            this.skip()
+        }
+        this.timeout(60000)
+        let t = await fetchWebByPlaywrightHeadless(svr.url('/shadow'), { maxRetries: 0, postNavigationWaitMs: 0 })
+        let r = [t.status, t.contentKind, [...t.html.matchAll(/<p>([^<]*)<\/p>/g)].map((m) => m[1])]
+        let rr = ['success', 'synthesized', ['Shadow heading', 'Before bold middle link after.', 'Slotted author', 'Block caption', 'k v', 'line 1', '  line 2']]
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('導航失敗時依maxRetries決定執行次數', async function() {
         if (!chromeOk) {
             this.skip()

@@ -105,7 +105,7 @@ describe('R-HOOK-READ: 掛點物件只在契約模組讀取', function() {
 
     describe('規則一: 使用端陣列選項只在擁有者讀取, 且一律交契約模組', function() {
 
-        it("選項鍵'adapters'、'detectors'之讀取站點全集(檔 → 次數)", function() {
+        it('選項鍵adapters、detectors之讀取站點全集(檔 → 次數)', function() {
             let r = {}
             for (let [fn, c] of Object.entries(code)) {
                 let a = count(c, /['"`]adapters['"`]/g)

@@ -1,7 +1,7 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import cstr from 'wsemi/src/cstr.mjs'
-import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import logText from './logText.mjs'
 import isValidUrl from './isValidUrl.mjs'
 import inspectHtml from './inspectHtml.mjs'
 import defaultAdapters from './defaultAdapters.mjs'
@@ -44,8 +44,10 @@ import { getOptStr, getOptBool, getOptArr, getOptP0Int, copyOpt } from './getOpt
  * @param {Array} [opt.detectors=[]] 輸入使用端判識器物件陣列，用於補充內建判識器所不涵蓋之攔阻頁形態（如中文與其他語系之挑戰頁），排於內建之前故優先命中，預設[]。形狀為{type,message,test}，其完整契約以src/detectorContract.mjs為唯一事實來源。欄位或陣列之讀取拋錯只略過該項；test須為同步函數(回傳Promise者略過該項並警告)，message函數須回傳字串
  * @param {Boolean} [opt.inspect=true] 輸入是否以inspectHtml對抓取結果做原始內容判識布林值，預設true。關閉後不因判定為挑戰頁或空內容而升級。此為**整次呼叫**之總開關；若只想豁免特定站台，改以該站台adapter之inspect:false表達，範圍較精確且不必在呼叫端重寫一次網址判斷
  * @param {Object} [opt._fetchers=null] 輸入置換抓取函數之物件，僅供測試使用，鍵可為'curl'、'playwrightHeadless'、'playwrightHead'、'camofox'，值為與對應fetchWebByXxx同簽章之函數，未給之鍵沿用實際實作，預設null
- * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值(階梯升級與各抓取函數之重試、snapshot重取、驗證點擊訊息)，預設true；過程訊息與失敗結果之message中，網址帳密與token類參數以***遮罩
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值(階梯升級與各抓取函數之重試、snapshot重取、驗證點擊訊息)，預設true；過程訊息中之網址不含帳密、查詢參數與片段，失敗結果之message中之網址帳密與token類參數以***遮罩
  * @param {Integer} [opt.maxRetries=5] 輸入各抓取函數失敗時最大重試次數整數，含初始共執行maxRetries+1次，預設5
+ * @param {Integer} [opt.baseDelayMs=3000] 輸入各抓取函數重試前等待之基數毫秒整數，第n次失敗後等待n倍，預設3000
+ * @param {Integer} [opt.maxDelayMs=15000] 輸入各抓取函數重試前等待之上限毫秒整數，預設15000
  * @param {Object} [opt.headers] 輸入自訂HTTP標頭物件，只作用於curl階：升級後之瀏覽器各階、由轉址服務參數提取出之另一網址、內建msn之內容API皆不帶。值域見fetchWebByCurl
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，其中attempts為各階嘗試紀錄陣列，成功之紀錄為{method,status:'success',htmlLength}(htmlLength為原始HTML長度，與頂層contentLength之正文長度不同)，失敗為{method,status:'failed',reason,message}，被判識或解析失敗為{method,status:'blocked',type,reason,message}（判識所致者reason與type同值）；allowHeaded為false時被剔除之有頭階為{method:'playwright-headed',status:'skipped',reason:'headed-not-allowed',message}；經adapter之fetch掛點者其紀錄之method為'adapter'且另帶adapterId，成功結果與於該階收攤之失敗結果其頂層亦帶adapterId（落回後階梯耗盡者則無）；parse=true成功時為{status:'success',url,title,content,contentLength,method,fetchedAt,attempts}，parse=false成功時為{status:'success',url,html,method,fetchedAt,attempts}；內容來自轉址後之另一網址時另帶finalUrl（url為本套件最後實際發出請求之網址，finalUrl為內容實際來源，兩者相同時不輸出該欄），失敗時為{status:'error',url,message,reason,fetchedAt,attempts}；因走到內網位址而擋下者（reason為'internal-address'）另帶finalUrl（該內網網址，與url相同時不輸出；轉址服務之參數所帶目標即為內網者不發請求，attempts為空陣列且無此欄）；瀏覽器或Camofox server於本機起不來者，該階紀錄另帶launchCode（'E_'起頭之字串），最後一階為此類時頂層亦帶，本函數不會reject
  * @example
@@ -137,15 +139,15 @@ async function fetchWeb(url, opt = {}) {
         if (target?.type === 'internal') {
             let message = internalMessage('target', target.url)
             if (useShowLog) {
-                console.warn('[fetchWeb] ' + message + ' — aborted before fetching')
+                console.warn('[fetchWeb] ' + logText(message) + ' — aborted before fetching')
             }
             return finalize(url, { success: false, reason: 'internal-address', message }, [])
         }
 
         if (target) {
-            //過程訊息遮罩網址帳密與token類參數(提取出之目標網址常帶之)
+            //過程訊息不含網址之帳密與查詢參數(提取出之目標網址常帶之)
             if (useShowLog) {
-                console.log('[fetchWeb] redirect param extracted → ' + maskDiagText(target.url))
+                console.log('[fetchWeb] redirect param extracted → ' + logText(target.url))
             }
             return fetchWeb(target.url, copyOpt(opt, { _depth: depth + 1 }))
         }
@@ -172,7 +174,7 @@ async function fetchWeb(url, opt = {}) {
     //此類失敗在發出任何請求前即確定, 沒有任何抓取方法被嘗試過
     if (hit.type === 'error') {
         if (useShowLog) {
-            console.warn('[fetchWeb] ' + hit.message + ' — aborted before fetching')
+            console.warn('[fetchWeb] ' + logText(hit.message) + ' — aborted before fetching')
         }
         return finalize(url, { success: false, reason: 'adapter-error', message: hit.message }, [])
     }

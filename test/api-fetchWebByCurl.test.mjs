@@ -47,6 +47,34 @@ describe('fetchWebByCurl', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    //位元組由真curl取得(含--compressed與--write-out之附加行); 判定次序之各案見unit-decodeHtml
+    it('非UTF-8之頁面依回應標頭、BOM、<meta>與XML宣告解碼', async function() {
+        let pad = '<p>' + 'x'.repeat(120) + '</p>'
+        let big5 = 'a4a4a4e5'
+        let gbk = 'd6d0cec4'
+        let utf8 = 'e4b8ade69687'
+        let cases = [
+            ['text/html; charset=big5', '', big5],
+            ['text/html', '<meta charset="gbk">', gbk],
+            ['text/html;charset=big5', '<meta charset="gbk">', big5],
+            [null, '<meta http-equiv="Content-Type" content="text/html; charset=gb18030">', gbk],
+            ['application/rss+xml', '<?xml version="1.0" encoding="gbk"?>', gbk],
+            ['text/html', '\u00ef\u00bb\u00bf', utf8],
+            ['text/html', '', utf8],
+        ]
+        let r = []
+        for (let [type, head, hex] of cases) {
+            let q = new URLSearchParams({ hex: Buffer.from(head + pad, 'latin1').toString('hex') + hex })
+            if (type !== null) {
+                q.set('type', type)
+            }
+            let t = await fetchWebByCurl(svr.url('/bytes?' + q), { maxRetries: 0, useShowLog: false })
+            r.push([t.status, t.httpCode, t.html.slice(-6), t.html.charCodeAt(0) === 60])
+        }
+        let rr = cases.map(() => ['success', 200, '</p>中文', true])
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('HTTP 404不重試並回傳http-error', async function() {
         let t = await fetchWebByCurl(svr.url('/nothing'), { maxRetries: 5 })
         let r = [t.status, t.reason, t.httpCode, t.attempts]

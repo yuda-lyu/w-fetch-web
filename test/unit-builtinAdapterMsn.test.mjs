@@ -157,6 +157,44 @@ describe('內建msn adapter', function() {
             assert.strict.deepEqual(r, rr)
         })
 
+        //README〈位址檢查〉: 由套件推導之網址一律不得指向內部網路
+        it('內容API之請求標為推導之抓取; 已在推導中者沿用其層數', async function() {
+            let r = []
+            for (let o of [{}, { _depth: 0 }, { _depth: 3 }, { _depth: 'x' }]) {
+                let curl = mkCurl(okResp(msnApiOk))
+                await fetchMsn(URL_MSN, { ...o, _fetchers: { curl } }, ctx)
+                r.push(curl.calls[0].o._depth)
+            }
+            let rr = [1, 1, 3, 1]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        //README之opt.headers: 內建msn之內容API不帶
+        it('呼叫端之自訂標頭不帶到內容API, 其他選項照帶', async function() {
+            let curl = mkCurl(okResp(msnApiOk))
+            await fetchMsn(URL_MSN, { headers: { 'X-Api-Key': 'k' }, timeoutMs: 1234, _fetchers: { curl } }, ctx)
+            let { headers, timeoutMs } = curl.calls[0].o
+            let r = [headers, timeoutMs]
+            let rr = [undefined, 1234]
+            assert.strict.deepEqual(r, rr)
+        })
+
+        //被替身取代之部分: 名稱查詢(opt._lookup)與curl行程(opt._execCurl); 位址檢查為真
+        it('內容API之主機解析到內部網路時不發請求, 回internal-address', async function() {
+            let n = 0
+            let _execCurl = async () => {
+                n += 1
+                return { stdout: JSON.stringify(msnApiOk) + '\n\n200' }
+            }
+            let one = async (address) => {
+                let t = await fetchMsn(URL_MSN, { useShowLog: false, maxRetries: 0, _lookup: async () => [{ address }], _execCurl }, ctx)
+                return [t.status, t.reason, n]
+            }
+            let r = [await one('127.0.0.1'), await one('10.0.0.5'), await one('8.8.8.8')]
+            let rr = [['error', 'internal-address', 0], ['error', 'internal-address', 0], ['success', undefined, 1]]
+            assert.strict.deepEqual(r, rr)
+        })
+
         it('成功時回重組之HTML, contentKind為synthesized', async function() {
 
             //這份HTML由JSON組出, 不是站方原始文件; 判識器據此只比對semantic類判準

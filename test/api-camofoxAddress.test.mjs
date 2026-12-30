@@ -162,13 +162,13 @@ describe('Camofox階之位址檢查(單次嘗試, 真子行程)', function() {
         assert.strict.deepEqual(r, rr, String(ms))
     })
 
-    it('spawn同步拋錯者同樣帶E_SPAWN; 起得來之後才失敗者不帶', async function() {
+    it('spawn同步拋錯者同樣帶E_SPAWN且不重試; 起得來之後才失敗者不帶', async function() {
 
         //引數含NUL時spawn同步拋出而不經error事件, 與Windows之spawn UNKNOWN同一途徑
         let a = await run([ok()], {}, { camofoxServer: 'a\0b' })
         let b = await run([ok()], { _lookup: async () => [{ address: '93.184.216.34', family: 4 }] }, { snapshotWaitMs: 10, snapshotMinChars: 1e9, snapshotRetries: 0 })
-        let r = [[a.t.ok, a.t.reason, a.t.launchCode, a.reqs], [b.t.ok, b.t.reason, 'launchCode' in b.t]]
-        let rr = [[false, 'camofox-error', 'E_SPAWN', null], [false, 'camofox-empty', false]]
+        let r = [[a.t.ok, a.t.reason, a.t.launchCode, a.t.retryable, a.reqs], [b.t.ok, b.t.reason, 'launchCode' in b.t]]
+        let rr = [[false, 'camofox-error', 'E_SPAWN', false, null], [false, 'camofox-empty', false]]
         assert.strict.deepEqual(r, rr)
     })
 
@@ -224,6 +224,37 @@ describe('Camofox階之位址檢查與啟動失敗代碼(經fetchWebByCamofox)',
         assert.strict.deepEqual([t.reason, t.message, t.attempts, n, ms < 10000], ['camofox-error', 'could not resolve host', 2, 1, true], String(ms))
     })
 
+    //推導之目標查不到名稱者可重試而不起server, 故只看等待
+    it('重試之等待依opt.baseDelayMs與opt.maxDelayMs', async function() {
+        if (!camofoxInstalled) {
+            this.skip()
+        }
+        let write = process.stderr.write
+        let out = ''
+        process.stderr.write = (s) => {
+            out += String(s)
+            return true
+        }
+        let t
+        try {
+            t = await fetchWebByCamofox(URL_T, {
+                _depth: 1,
+                maxRetries: 3,
+                baseDelayMs: 10,
+                maxDelayMs: 25,
+                _lookup: async () => {
+                    throw Object.assign(new Error('x'), { code: 'ENOTFOUND' })
+                },
+            })
+        }
+        finally {
+            process.stderr.write = write
+        }
+        let r = [t.message, t.attempts, [...out.matchAll(/等 (\d+)ms/g)].map((m) => Number(m[1]))]
+        let rr = ['could not resolve host', 4, [10, 20, 25]]
+        assert.strict.deepEqual(r, rr)
+    })
+
     describe('假server', function() {
 
         before(function() {
@@ -252,19 +283,35 @@ describe('Camofox階之位址檢查與啟動失敗代碼(經fetchWebByCamofox)',
             assert.strict.deepEqual([t.reason, t.finalUrl, t.attempts, requests], ['internal-address', URL_T, 1, []])
         })
 
-        it('server起不來者帶E_SPAWN, 逾時未就緒者帶E_START_TIMEOUT', async function() {
-            let pathOld = process.env.PATH
-            process.env.PATH = ''
+        it('server起不來與就緒前結束者帶E_SPAWN而只試1次, 逾時未就緒者帶E_START_TIMEOUT而重試', async function() {
+
+            //以不存在之node執行檔造出起不來
+            let execOld = process.execPath
+            process.execPath = path.join(FD_TMP, 'none', 'node.exe')
             let a
             try {
-                a = await fetchWebByCamofox(URL_T, { _lookup: PUBLIC, port: await freePort(), maxRetries: 0, serverStartTimeoutMs: 20000, useShowLog: false })
+                a = await fetchWebByCamofox(URL_T, { _lookup: PUBLIC, port: await freePort(), maxRetries: 2, serverStartTimeoutMs: 20000, useShowLog: false })
             }
             finally {
-                process.env.PATH = pathOld
+                process.execPath = execOld
             }
-            let b = (await run({ notReady: true }, { maxRetries: 0, serverStartTimeoutMs: 1500 })).t
-            let r = [[a.reason, a.launchCode, a.message.startsWith('camofox server spawn failed: ')], [b.reason, b.launchCode, b.message]]
-            let rr = [['camofox-error', 'E_SPAWN', true], ['camofox-error', 'E_START_TIMEOUT', 'camofox server failed to start within 1.5s']]
+
+            //埠已被未就緒之他者占用: 真server起動後因埠被占用而結束
+            let b = (await run({ notReady: true }, { maxRetries: 2 })).t
+
+            //時限短於真server起動所需, 故於其結束前即逾時
+            let c = (await run({ notReady: true }, { maxRetries: 1, baseDelayMs: 1, serverStartTimeoutMs: 50 })).t
+
+            let r = [
+                [a.reason, a.launchCode, a.message.startsWith('camofox server spawn failed: '), a.attempts],
+                [b.reason, b.launchCode, b.message, b.attempts],
+                [c.reason, c.launchCode, c.message, c.attempts],
+            ]
+            let rr = [
+                ['camofox-error', 'E_SPAWN', true, 1],
+                ['camofox-error', 'E_SPAWN', 'camofox server exited during startup (exit code 1)', 1],
+                ['camofox-error', 'E_START_TIMEOUT', 'camofox server failed to start within 0.05s', 2],
+            ]
             assert.strict.deepEqual(r, rr)
         })
 

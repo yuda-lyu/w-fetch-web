@@ -310,9 +310,11 @@ describe('readAdapter', function() {
             #inner() {
                 return this.#tag + '!'
             }
+
             match() {
                 return this.#inner() === 'P!'
             }
+
             parse() {
                 return this.#tag
             }

@@ -1,5 +1,6 @@
 import estimateVisibleText from './estimateVisibleText.mjs'
 import escHtml from './escHtml.mjs'
+import getDeepText from './getDeepText.mjs'
 
 
 //可見文字低於此字數才啟動Shadow DOM穿透
@@ -17,8 +18,8 @@ let SHADOW_MIN_CHARS = 50
 /**
  * 由Playwright之page提取網頁HTML，可見文字過少時穿透Shadow DOM
  *
- * 先取page.content()，若估算可見文字已達門檻則直接回傳；否則遞迴穿透Shadow DOM取得
- * 各層innerText，再依換行切段重組為含article之簡易HTML，供Readability解析。
+ * 先取page.content()，若估算可見文字已達門檻則直接回傳；否則穿透Shadow DOM取得
+ * 各層文字（規則見getDeepText），再依換行切段重組為含article之簡易HTML，供Readability解析。
  *
  * 回傳一併標明內容形態：合成內容之標籤結構已被剝除，其可信的判識證據與原始文件不同，
  * 故由本函數（唯一知道走了哪個出口者）標明，而非由下游猜測
@@ -56,28 +57,7 @@ async function extractPageContent(page) {
     }
 
     //穿透Shadow DOM
-    let shadow = await page.evaluate(() => {
-        function getDeepInnerText(el) {
-            if (!el) {
-                return ''
-            }
-            let text = ''
-            if (el.shadowRoot) {
-                for (let child of el.shadowRoot.children) {
-                    text += getDeepInnerText(child)
-                }
-                return text
-            }
-            if (el.children && el.children.length > 0) {
-                for (let child of el.children) {
-                    text += getDeepInnerText(child)
-                }
-                return text
-            }
-            return el.innerText || ''
-        }
-        return getDeepInnerText(document.body || document.documentElement)
-    })
+    let shadow = await page.evaluate(getDeepText)
 
     if (!shadow || shadow.length < SHADOW_MIN_CHARS) {
         return { html, contentKind: 'raw' }

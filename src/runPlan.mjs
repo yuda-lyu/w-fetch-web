@@ -5,7 +5,7 @@ import { adapt, summarizeFail, finalize } from './finalizeResult.mjs'
 import { runFetchSafely } from './fetchContract.mjs'
 import { wantsInspect, wantsFallback } from './adapterContract.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import logText from './logText.mjs'
 import { getOptBool, getOptArr, copyOpt } from './getOpt.mjs'
 import { internalMessage, isDerivedFetch, isInternalUrl } from './addressGuard.mjs'
 import { DETECT_EMPTY, DETECT_REDIRECT, PASS_INSPECTION, METHOD_CURL, METHOD_PW_HEADLESS, METHOD_PW_HEADED, METHOD_CAMOFOX } from './constants.mjs'
@@ -354,9 +354,9 @@ async function runPlan(url, opt, parse, useShowLog, hit, plan, redirect, skips) 
             return finalize(url, parsed, attempts)
         }
 
-        //過程訊息遮罩憑證; adapter自報之message於結果保留原值(adapterContract), 只在印出時遮罩
+        //過程訊息經logText; adapter自報之message於結果保留原值(adapterContract), 只在印出時處理
         if (useShowLog) {
-            console.warn('[fetchWeb] ' + tag + ' ' + FAIL_VERB[stage] + ': ' + maskDiagText(rec.message))
+            console.warn('[fetchWeb] ' + tag + ' ' + FAIL_VERB[stage] + ': ' + logText(rec.message ?? ''))
         }
 
         //判為轉址包裝頁者, 後續之Playwright階改以等待轉址方式抓取

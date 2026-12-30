@@ -50,8 +50,40 @@ describe('snapshotToHtml', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('外層引號只在整段由一對同種引號包住時去除, 文字自身之引號照留', function() {
+        let cases = [
+            ['- text: "abc"', 'abc'],
+            ['- text: \'abc\'', 'abc'],
+            ['- text: He said "yes"', 'He said "yes"'],
+            ['- text: "Yes" he said', '"Yes" he said'],
+            ['- text: "a" and "b"', '"a" and "b"'],
+            ['- text: \'90s music', '\'90s music'],
+            ['- text: "abc\'', '"abc\''],
+            ['- text: "say \\"hi\\" now"', 'say \\"hi\\" now'],
+            ['- text: "abc\\"', '"abc\\"'],
+            ['- strong: 5"', '5"'],
+            ['- emphasis: "x', '"x'],
+            ['- He said "yes"', 'He said "yes"'],
+            ['- "plain"', 'plain'],
+            ['- \'90s music', '\'90s music'],
+            ['- text: "', '"'],
+            ['- text: 上海自來水來自海上', '上海自來水來自海上'],
+            ['- text:abc', 'abc'],
+            ['- 一般文字 [e12]', '一般文字'],
+        ]
+        let r = cases.map(([line]) => /<(p|span|strong|em)>(.*)<\/\1>/.exec(snapshotToHtml(line, 'T'))[2])
+        let rr = cases.map(([, text]) => text.replaceAll('"', '&quot;').replaceAll('\'', '&apos;'))
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('整鍵加引號之結構標記仍略過', function() {
+        let r = snapshotToHtml('- \'link "a: b" [e1]\'\n- "button \\"x\\""\n- \'navigation "n: 1"\':', 'T')
+        let rr = wrap('T', '')
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('無內容之行皆略過', function() {
-        let r = snapshotToHtml('- paragraph\n- listitem\n   \n', 'T')
+        let r = snapshotToHtml('- paragraph\n- listitem\n   \n- text: ""\n- strong: \'\'\n', 'T')
         let rr = wrap('T', '')
         assert.strict.deepEqual(r, rr)
     })

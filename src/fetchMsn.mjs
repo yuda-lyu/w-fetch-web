@@ -5,7 +5,8 @@ import fetchWebByCurl from './fetchWebByCurl.mjs'
 import fetcherOf from './fetcherSeam.mjs'
 import escHtml from './escHtml.mjs'
 import errText from './errText.mjs'
-import { copyOpt } from './getOpt.mjs'
+import ruleUrl from './ruleUrl.mjs'
+import { copyOpt, getOptP0Int } from './getOpt.mjs'
 
 
 //MSN 內建 adapter：網址比對與 fetch 掛點
@@ -82,7 +83,7 @@ function matchMsn(url) {
     if (!isestr(url)) {
         return null
     }
-    let m = url.match(CONTENT_RE)
+    let m = ruleUrl(url).match(CONTENT_RE)
     if (!m) {
         return null
     }
@@ -136,7 +137,9 @@ async function fetchMsn(url, opt, ctx) {
     try {
 
         //自訂標頭是給呼叫端所指定之網址的, 不帶到本套件自行推導之API網址
-        r = await curl(API_BASE + ctx.id, copyOpt(opt, { headers: undefined }))
+        //該網址由套件推導而非呼叫端給定, 以_depth標明, 使位址檢查照推導之網址設限(見addressGuard)
+        let _depth = Math.max(getOptP0Int(opt, '_depth', 0), 1)
+        r = await curl(API_BASE + ctx.id, copyOpt(opt, { headers: undefined, _depth }))
     }
     catch (err) {
         return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + errText(err) }
