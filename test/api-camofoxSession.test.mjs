@@ -246,6 +246,39 @@ describe('Camofox階之大頁面分段取完(假server腳本)', function() {
         assert.deepEqual([t.ok, t.snapshot === text, t.snapshotChars, offsets], [true, true, 120, [0, 0]], t.message)
     })
 
+    it('各錯誤出口之訊息: 所抓網址之查詢值單獨出現者亦遮蔽', async function() {
+        let orig = globalThis.fetch
+        let withFetch = async (isHit, fn) => {
+            globalThis.fetch = async (u, ...rest) => {
+                if (String(u).includes('/snapshot') && isHit(String(u))) {
+                    throw new Error('read user-7')
+                }
+                return orig(u, ...rest)
+            }
+            try {
+                return (await fn()).t.message
+            }
+            finally {
+                globalThis.fetch = orig
+            }
+        }
+        let url = URL_A + '?id=user-7'
+        let r = [
+            await withFetch((u) => !u.includes('offset='), () => run({ pages: [page('- paragraph: a', url)] }, {}, url)),
+            await withFetch((u) => u.includes('offset='), () => run({ pages: [page(makeText(90000), url)] }, {}, url)),
+
+            //server行程起不來之兩途徑(error事件、同步拋出): 以其訊息內必有之字樣為查詢值
+            (await run({}, { camofoxServer: path.join(FD_TMP, 'none', 'server.js') }, URL_A + '?id=ENOENT')).t.message.replace(/(failed: spawn ).* /, '$1<node> '),
+            /Received|\*\*\*/.exec((await run({}, { camofoxServer: 'a\0b' }, URL_A + '?id=Received')).t.message)?.[0],
+        ]
+        assert.deepEqual(r, [
+            'snapshot request failed: read ***',
+            'camofox snapshot incomplete, content not fully retrieved: read ***',
+            'camofox server spawn failed: spawn <node> ***',
+            '***',
+        ])
+    })
+
     it('任一段取不到者為可重試之失敗, 不重取第一段', async function() {
         let text = makeText(230000)
         let a = await run({ pages: [page(text)], faults: { 2: 'drop' } })

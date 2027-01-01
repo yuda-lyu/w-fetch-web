@@ -7,8 +7,8 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.107（2026-12-30 核實）；本檔標「晚於 x.y.z」者為該版之後之改動 |
-| `wsemi` | `^1.9.132`（已安裝 1.9.132）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
+| `package.json` 版本 | 1.0.108（2027-01-01 核實）；本檔標「晚於 x.y.z」者為該版之後之改動 |
+| `wsemi` | `^1.9.135`（已安裝 1.9.135）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
 | 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.21`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
 | Camofox 階之驅動（晚於 1.0.103） | 自帶別名依賴 `playwright-core-camofox`（`npm:playwright-core@1.63.0`，精確版本），與 `w-playwright` 之版本無關（帳本 R-CAMOFOX-DRIVER） |
 | `jsdom` | `^31.3.0`（已安裝 31.3.0；30→31 之逐項差異與判讀見帳本四）。傳遞相依 `parse5` 8.1.1 |
@@ -32,11 +32,11 @@
 |---|---|
 | opt 讀取 | 一律經 `src/getOpt.mjs`（wsemi `getOptReader`；一般物件、自有屬性、讀取拋錯視為未給；埠號 1～65535）；轉傳用 `copyOpt`（帳本 R-OPT-READ） |
 | 入口「不 reject」 | 網址非字串以 `cstr`；`method` 只認自有鍵；判識器 `message` 拋錯保留命中判定；Camofox `spawn` 失敗回 `camofox-error` |
-| 診斷與對外訊息 | 含憑證之路徑遮罩（`src/errText.mjs`＋`maskDiagText`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
+| 診斷與對外訊息 | 失敗結果之 `url`、`message` 內之網址只留協定、主機、埠與路徑，查詢值與密碼（只有帳號者為其帳號）遮蔽（晚於 1.0.108；`src/maskUrl.mjs`、`src/errText.mjs`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
 | Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗；遺留之瀏覽器行程另以 `execProcessList` 查得後終止）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
 | 其他改用 wsemi | `pmRetry`（`withRetry`）、`htmlEncode` `onlySymbols`（`src/escHtml.mjs`）、`htmlDecode`（`src/htmlToText.mjs`、`getHtmlTitleText.mjs`）、`j2o`、`cint`、`randomRange`／`randomIntRange`、`iseobj` |
-| 測試 | `unit-optContract`、`unit-diagMask`、`unit-escapeContract`、`api-camofoxAttempt`（假 server 腳本 `test/tools/camofoxScriptServer.mjs`）、`unit-playwrightWiring`（假瀏覽器段）、`unit-runCamofoxAttempt`、`unit-withRetry`、`unit-getOpt` |
-| 已知缺口（2026-12-30 主控裁定維持，不修） | ①adapter 自報之 `message` 於結果不遮（只在印出時遮）；②結果之 `message` 內，百分比編碼之查詢參數名、`key=`／`sig=` 等不遮（過程訊息晚於 1.0.107 起不輸出查詢參數，不在此列）；③Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
+| 測試 | `unit-optContract`、`unit-maskUrl`（16 案）、`unit-diagMask`、`unit-escapeContract`、`api-camofoxAttempt`（假 server 腳本 `test/tools/camofoxScriptServer.mjs`）、`unit-playwrightWiring`（假瀏覽器段）、`unit-runCamofoxAttempt`、`unit-withRetry`、`unit-getOpt` |
+| 已知缺口（2026-12-30 主控裁定維持，不修） | ①adapter 自報之 `message` 於結果不遮（只在印出時遮）；②Linux／macOS 上 server 先行結束而遺留之子行程不在清理範圍 |
 
 ## 掛點讀取契約與 camofox server 環境（2026-12-13，排程第 910 項；帳本 R-HOOK-READ、R-CAMOFOX-ENV）
 
@@ -116,13 +116,13 @@
 | 推導之網址 | 由套件自行組出之網址（含 MSN 內容 API、跳轉目標）皆標為推導，走同一位址檢查，不得指向內部網路 |
 | 瀏覽器階之文字 | `src/getDeepText.mjs` 走訪 `childNodes`，區塊邊界留分隔、插槽內容只取一次；略過 `script`、`style`、`noscript` 與非 HTML 元素（`svg`、`math`），不顯示之元素照取 |
 | 標籤掃描 | `src/scanTags.mjs`：可見字數與巢狀估算略過註解、`script`、`style` 與屬性值內者 |
-| 過程訊息 | 一律經 `src/logText.mjs`：網址只留協定、主機、埠與路徑；結果之 `url`、`finalUrl`、`message` 不變 |
+| 過程訊息 | 一律經 `src/logText.mjs`：網址只留協定、主機、埠與路徑；失敗結果之 `url`、`message` 自晚於 1.0.108 起亦同，成功結果不變 |
 | 重試延遲 | `opt.baseDelayMs`、`opt.maxDelayMs`（四個抓取器皆收；`getRetryWaitMs.mjs` 之 `readRetryDelays`）；未給者 3～15 秒 |
 | 時限 | curl 階之 `timeoutMs` 原值傳給 curl，不足 1 秒者以 1 秒計；Playwright 階於轉址完成後仍等 `postNavigationWaitMs` |
 | Camofox server 之起動 | 以 `process.execPath` 起動（執行檔不是 node 者用 `PATH` 內之 `node`）；就緒前結束或起不來者帶 `E_SPAWN`、只試 1 次；逾時未就緒者帶 `E_START_TIMEOUT`、照常重試 |
 | 巢狀估算不用 parse5 | 已量測：一般文章慢 4～8 倍，未關閉之格式標籤 2,000 個（33KB）須 2.2 秒；估算與實際層數之誤差見帳本三 |
-| 測試 | `unit-decodeHtml`（19 案）、`unit-ruleUrl`（11）、`unit-getDeepText`（11）、`unit-scanTags`（6）、`unit-logText`（3）；接線案在 `unit-diagMask`、`unit-addressGuard`、`unit-playwrightWiring`、`unit-builtinAdapterMsn`、`api-fetchWebByCurl`、`api-camofoxAttempt`、`api-camofoxAddress` |
-| 已知缺口（未修） | snapshot 內 `\"` 跳脫不還原（帳本三）；宣告之編碼與內容不符者不改判，由使用端以 `opt.detectors` 處置（README〈Encoding〉） |
+| 測試 | `unit-decodeHtml`（19 案）、`unit-ruleUrl`（11）、`unit-getDeepText`（11）、`unit-scanTags`（7）、`unit-logText`（3）；接線案在 `unit-diagMask`、`unit-addressGuard`、`unit-playwrightWiring`、`unit-builtinAdapterMsn`、`api-fetchWebByCurl`、`api-camofoxAttempt`、`api-camofoxAddress` |
+| 已知缺口（未修） | snapshot 以單引號包住之列，其內 `''` 不還原（帳本三）；宣告之編碼與內容不符者不改判，由使用端以 `opt.detectors` 處置（README〈Encoding〉） |
 
 ## 需瀏覽器之測試（帳本 R-TEST-BROWSER）
 
@@ -136,6 +136,9 @@
 
 ## 最近一次驗證
 
+- 2027-01-01（fw2095，晚於 1.0.108，失敗結果之網址遮蔽、snapshot 之跳脫還原、屬性值含 `>` 之標籤；node v26、`wsemi` 1.9.135）：全套（以 `--parallel` 跑 `test/*.test.mjs`，經測試鎖）**1400 passing／5 pending／0 failing**，pending 名單同前一次。
+  同一批輸入以改前、改後之 `src` 對拍：不含上列情形之頁面、標籤與快照逐值相同；抓取結果 45 筆中 9 筆只差遮蔽。 mutcheck 改動行之變異除 9 個為無窮迴圈而逾時、12 個等價外,存活者補案後全殺;未完成者為 `src/fetchWebByCamofox.mjs` 與 `src/runCamofoxAttempt.mjs` 一組:30 個中跑 8 個,`src/fetchWebByCamofox.mjs:179` 之後備值存活 2 個待處置,其餘 22 個未跑.
+  未驗：真 Camofox 與安裝版 Chrome（本輪不啟動）。
 - 2026-12-30（wf1891，晚於 1.0.107，兩件外審 14 條與重試延遲、XML 宣告之修正；node v26.15.1、`wsemi` 1.9.132）：全套（`npm test`，經測試鎖）**1371 passing／5 pending／0 failing**；pending 為前次之 4 案，另加 `api-camofoxAttempt`「server被訊號終止者…」（Windows 沒有訊號）。
   同一批輸入以改前、改後之 `src` 對拍 71,792 筆，不同者只有 `snapshotToHtml` 之外層引號（刻意修正）。逐項改回 46 處皆轉紅；改動行之機械變異（部分檔為抽樣）存活者皆已補案而轉為被殺，或列為等價。
   打包與 JSDoc 各試產一次於暫存夾，無錯誤；以試產之產物實跑 Big5 頁面、重試延遲、過程訊息與 shadow root 取文，皆符合。`dist/`、`docs/` 未更新。

@@ -337,7 +337,7 @@ describe('runCamofoxAttempt之清理與行為(假server腳本)', function() {
     it('server回報之錯誤含憑證時, 對外訊息遮罩後回傳', async function() {
         let t = await runAttempt({ createError: 'cannot open https://u:pw1234@h.example/a?token=abc12345' })
         let r = [t.reason, t.message]
-        let rr = ['camofox-error', 'tab creation failed: cannot open https://***@h.example/a?token=***']
+        let rr = ['camofox-error', 'tab creation failed: cannot open https://h.example/a']
         assert.strict.deepEqual(r, rr)
     })
 

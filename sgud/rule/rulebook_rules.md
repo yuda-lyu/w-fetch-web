@@ -13,11 +13,13 @@
 **R-DIAG-MASK（含憑證之路徑輸出前遮罩；2026-12-05，使用端裁示只修含憑證之路徑）**
 
 - 範圍：網址帳密與 `password／token／secret／api_key` 類鍵值（wsemi `maskDiagText` 內建樣式，不另加清單）；curl 錯誤含整行命令、Playwright 導航錯誤含網址、轉址提取與內網複驗之網址、重試退避訊息、例外訊息。
-- 例外值轉訊息一律 `src/errText.mjs`（wsemi `getErrorMessage`＋固定退路＋`maskDiagText`），不寫 `err.message || String(err)`。
+- 例外值轉訊息一律 `src/errText.mjs`（wsemi `getErrorMessage`＋固定退路＋`maskUrlText`），不寫 `err.message || String(err)`；知道該次網址者一律給第 2 參數。
+- **失敗結果之 `url`、`message` 不帶出網址之查詢參數、`#` 片段與帳密**（2027-01-01）：`url` 一律經 `src/maskUrl.mjs` 之 `maskUrl`（只留協定、主機、埠與路徑；沒有這三者之網址原樣；不為 http(s) 者只留協定，無法解析者為 `(invalid-url)`）；`message` 內之網址亦同，該次網址之查詢值與密碼（只有帳號者為其帳號）單獨出現者（原字串與百分比編碼）以 `***` 取代（`maskUrlText`），主機與路徑保留。樣式與秘密清單一律取自 wsemi（`maskDiagHttpUrl`、`getDiagSecrets`、`maskDiagText`），不自寫，亦不以參數名是否像憑證決定。各階與 `fetchWeb` 一致；`fetchWeb` 以原網址續走階梯，只在組出失敗結果時去除。成功結果不動。
+- 失敗結果之 `finalUrl`（只有 `internal-address`）維持完整內網網址（去除帳密）：README 所載「以 `finalUrl || url` 再呼叫一次」靠它。省略與否以**輸出之** `url` 比較，不以原網址比較；否則目標帶查詢參數時兩欄都不完整。
 - **過程訊息（console、stderr）一律經 `src/logText.mjs`**（2026-12-30）：文字內之 http(s) 網址只留協定、主機、埠與路徑，查詢參數與 `#` 片段整段不輸出，其餘文字照原遮罩。理由：查詢參數之名稱無從列盡，未列名者（識別碼、簽章、信箱）會完整寫入紀錄。結果之欄位不受影響；內容只由固定詞彙組成之訊息不必經過。
-- 不遮：結果之 `url`／`finalUrl` 資料欄；adapter 自報之 `message`（`adapterContract` 保留原值；只在印出時處理）；結果之 `message` 內 `key=`、`sig=` 等非內建鍵名。
-- 盤點：`rg -n "\.message \|\| String|String\(err\)" src` 只得 `errText.mjs` 之註解；`rg -n "errText\((err|lastErr)\)" src` 得 15 站；`rg -n "maskDiagText\(" src` 得 4（`errText`、`logText` 本體，`addressGuard`、`runCamofoxAttempt` 各 1）；`rg -n "logText\(" src` 扣除本體與註解得 7 站（`fetchWeb` 3、`inspectHtml` 2、`runPlan` 1、`withRetry` 1）；`rg -n "console\.(log|warn|error)\(|process\.stderr\.write\(" src` 扣除 JSDoc 範例之活站點須逐一判定「經 `logText`／固定詞彙」（現 15 站：前者 7、後者 8，2026-12-30 逐一核對）。自訂標頭之值不屬遮罩可辨識者：curl 階以標準輸入傳入，使其不出現於命令列與錯誤訊息。
-- 守門：`test/unit-diagMask`、`unit-logText`、`unit-playwrightWiring`（假瀏覽器段）、`api-camofoxAttempt`。
+- 不遮：成功結果之 `url`、`finalUrl`；`internal-address` 之 `finalUrl`；adapter 自報之 `message`（`adapterContract` 保留原值；只在印出時處理）。
+- 盤點：`rg -n "\.message \|\| String|String\(err\)" src` 只得 `errText.mjs` 之註解；`rg -n "errText\((err|lastErr)" src` 扣除本體得 14 站（`fetchContract`、`fetchMsn`、`fetchWebByCurl`、`findAdapter` 各 1，`inspectHtml`、`parseArticle`、`runPlaywright` 各 2，`runCamofoxAttempt` 4），其中只有 `inspectHtml` 之 2 站不給網址（只印出，另經 `logText`）；`rg -n "maskDiagText\(" src` 得 3（`maskUrl`、`logText` 本體，`addressGuard`）；`rg -n "url: maskUrl\(url\)" src` 得 6（四個抓取器共 4、`finalizeResult`、`getUrlErrorResult` 各 1，其中 `fetchWebByCamofox` 2、`runPlaywright` 為兩個 Playwright 階共用）；`rg -n "logText\(" src` 扣除本體與註解得 7 站（`fetchWeb` 3、`inspectHtml` 2、`runPlan` 1、`withRetry` 1）；`rg -n "console\.(log|warn|error)\(|process\.stderr\.write\(" src` 扣除 JSDoc 範例之活站點須逐一判定「經 `logText`／固定詞彙」（現 15 站：前者 7、後者 8，2026-12-30 逐一核對）。自訂標頭之值不屬遮罩可辨識者：curl 階以標準輸入傳入，使其不出現於命令列與錯誤訊息。
+- 守門：`test/unit-maskUrl`、`unit-diagMask`、`unit-logText`、`unit-playwrightWiring`（假瀏覽器段）、`api-camofoxAttempt`。
 
 **R-DATE-WSEMI（日期處理用 wsemi，不自寫曆法運算；2026-12-04）**
 

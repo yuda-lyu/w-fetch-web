@@ -1,4 +1,4 @@
-//原始HTML字串之標籤掃描, 供巢狀層數估算與<body>切取共用, 不對外匯出
+//原始HTML字串之標籤掃描, 供巢狀層數估算、<body>切取與標籤剝除共用, 不對外匯出
 //
 //略過註解; 屬性值引號內之'<'與'>'不算標籤; 皆為單趟, 處理時間與輸入長度成正比
 
@@ -40,6 +40,42 @@ function _tagEnd(html, i) {
 
 
 /**
+ * 讀取指定位置之標籤
+ *
+ * @param {String} html 輸入HTML字串
+ * @param {Integer} i 輸入'<'之位置整數，須在標籤與註解之外
+ * @returns {Object|null} 回傳{name,isClose,start,end}，name為小寫標籤名，start與end為'<'與'>'之位置，標籤未結束者end為-1；該'<'不是標籤（其後非字母）者回傳null
+ * @example
+ *
+ * import { readTag } from './src/scanTags.mjs'
+ *
+ * console.log(readTag('<P title="1>0">', 0))
+ * // => { name: 'p', isClose: false, start: 0, end: 14 }
+ *
+ * console.log(readTag('< b', 0))
+ * // => null
+ *
+ */
+function readTag(html, i) {
+
+    //'<'之後非字母者為文字; 須先於取標籤名判斷, 否則連續之'<'每個都會掃到結尾
+    let isClose = html[i + 1] === '/'
+    let at = i + (isClose ? 2 : 1)
+    if (!_isLetter(html[at])) {
+        return null
+    }
+
+    //標籤名
+    let to = at
+    while (to < html.length && !_isSpace(html[to]) && html[to] !== '/' && html[to] !== '>') {
+        to += 1
+    }
+
+    return { name: html.slice(at, to).toLowerCase(), isClose, start: i, end: _tagEnd(html, to) }
+}
+
+
+/**
  * 取得指定位置起之下一個標籤
  *
  * @param {String} html 輸入HTML字串
@@ -65,22 +101,12 @@ function nextTag(html, from) {
             continue
         }
 
-        //'<'之後非字母者為文字; 須先於取標籤名判斷, 否則連續之'<'每個都會掃到結尾
-        let isClose = html[i + 1] === '/'
-        let at = i + (isClose ? 2 : 1)
-        if (!_isLetter(html[at])) {
+        let tag = readTag(html, i)
+        if (tag === null) {
             i = html.indexOf('<', i + 1)
             continue
         }
-
-        //標籤名
-        let to = at
-        while (to < html.length && !_isSpace(html[to]) && html[to] !== '/' && html[to] !== '>') {
-            to += 1
-        }
-
-        let end = _tagEnd(html, to)
-        return end < 0 ? null : { name: html.slice(at, to).toLowerCase(), isClose, start: i, end }
+        return tag.end < 0 ? null : tag
     }
 
     return null
@@ -107,6 +133,7 @@ function rawTextEnd(html, name, from) {
 
 export {
     RAW_TEXT,
+    readTag,
     nextTag,
     rawTextEnd
 }

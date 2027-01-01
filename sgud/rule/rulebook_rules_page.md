@@ -27,13 +27,13 @@
 - 規則：
   1. 由 HTML 字串取標題文字只經 `src/getHtmlTitleText.mjs`：先經 `dropNonText` 並略過 `<svg>` 內之 `<title>`（去除 svg 後找不到者退回未去除 svg 者），收帶屬性之 `<title>`、還原實體、連續空白收成一格；無標題回空字串。不得另寫 `<title>` 之比對式。
   2. 剝除站名只經 `src/extractHtmlTitle.mjs`，站名由各解析器列舉，有「空白-空白」者自最後一個截斷；沒有者只剝**結尾**之「-站名」（連字號後可有空白）。內文之連字號不作為截斷處。
-  3. HTML 片段轉純文字只經 `src/htmlToText.mjs`（剝標籤後還原實體）；`estimateVisibleText` 與 `parseGelonghui` 共用。
+  3. HTML 片段轉純文字只經 `src/htmlToText.mjs`（剝標籤後還原實體）；`estimateVisibleText` 與 `parseGelonghui` 共用。標籤之結尾以 `scanTags` 之 `readTag` 判定（引號內之 `>` 不算），不以 `<[^>]+>` 比對；標籤至結尾未關閉者自該處起改以後者去除，不丟文字亦不重掃。
   4. 對整份 HTML 判讀文字、標題、meta refresh 前，先經 `src/dropNonText.mjs` 去除註解與 script、style：於同一比對式內先出現者先成立（註解內之 `<script>` 不算標籤，script、textarea、title 內之 `<!--` 不算註解；後二者只為此而比對，本身保留），註解以 `-->` 或 `--!>` 結束，未關閉者視為直到結尾；`estimateNesting` 之略過註解為同一規則；不得各自以比對式去除其一。
   5. meta refresh 分強弱（`inspectHtml` 之 `_judgeRefresh`）：不在 `<noscript>`、`<script>` 內且延遲不超過 `REDIRECT_WAIT_MS` 者為強；其餘為弱，受內容量閘門管轄（以 `document.write` 寫出者由此仍認得殼頁）。
   6. 可見字數不計格式字元（`\p{Cf}`，如零寬空白）。
   7. 由原始 HTML 找標籤（取其位置，或計其層數）只經 `src/scanTags.mjs`：略過註解與屬性值內者；內容為純文字之元素（`RAW_TEXT`）由使用處以 `rawTextEnd` 跳過。不得以字串搜尋標籤名（`estimateVisibleText` 原以此找 `<body>`，註解或 script 內提到者即切錯）。
 - 站點全集：`inspectHtml`（判識用標題）、`extractHtmlTitle`→`parseBloomberg`、`parseGelonghui`。不適用：`parseArticle` 之標題取自 Readability；`fetchWebByCamofox` 之標題取自 snapshot 之層級 1 heading；`extractPageContent`、`fetchMsn`、`snapshotToHtml` 為**組出** `<title>`（經 `escHtml`），不是讀取。
-- 使用 `dropNonText` 之站點 4：`estimateVisibleText`、`getHtmlTitleText`、`inspectHtml`、`decodeHtml`（找 `<meta>` 宣告）。使用 `scanTags` 之站點 2：`estimateVisibleText`、`nestingDepth`。
+- 使用 `dropNonText` 之站點 4：`estimateVisibleText`、`getHtmlTitleText`、`inspectHtml`、`decodeHtml`（找 `<meta>` 宣告）。使用 `scanTags` 之站點 3：`estimateVisibleText`、`nestingDepth`、`htmlToText`。
 - 守門：`test/unit-htmlTitle.test.mjs`、`unit-estimateVisibleText`、`unit-inspectHtml`、`unit-linearScan`。
 
 **R-LINEAR-SCAN（線性掃描：對整份網頁內容之比對，時間須與長度成正比；2026-12-24）**
@@ -44,7 +44,7 @@
   2. 尾端空白不以 `\s*` 接在惰性量詞之後，改先 `trim()`；開頭空白亦不與其後之 `.*` 同在一式（後接 `.` 不收之字元時整式失敗而逐格重試），改取冒號後之內容 `trimStart()` 後再比對。
   3. 解析所費時間隨巢狀層數增長者設上限：`parseArticle` 於建 DOM 前以 `estimateNesting` 估算（寧可低估，超過 1000 即失敗）、建 DOM 後以 `getDomDepth` 量測（超過 256 即失敗），回 `parse-error`、`page nesting too deep`。數值之擁有者為 `parseArticle`，走訪方法在 `src/nestingDepth.mjs`。adapter 之 `parse` 不受此限（使用端之程式碼）。
   4. 逐標籤處理者，每個標籤所費時間不得隨外層層數增長：各類界線之位置另存堆疊，直接取其最後一個，不往回找。
-- 站點全集（皆於 `unit-linearScan` 逐站量測）：`estimateVisibleText`、`inspectHtml`、`extractHtmlTitle`、`estimateNesting`、`parseBloomberg`、`parseGelonghui`、`snapshotToHtml`、`decodeHtml`（內容、內容型別各一）、`logText`。於頁面內執行之 `getDeepText` 另於 `unit-getDeepText` 量測。經檢視為線性而未改寫：`fetchWebByCamofox` 之 heading 比對（以行首錨定）、`parseGelonghui` 之 content 比對與跳脫還原、各處 `\s+` 收斂。只比對網址者（`routeByUrl`、`fetchMsn`、`defaultAdapters`）輸入短且以行首錨定，不列。`findAdapter` 之 RegExp 為使用端所給，不在本套件之責。
+- 站點全集（皆於 `unit-linearScan` 逐站量測）：`estimateVisibleText`、`inspectHtml`、`extractHtmlTitle`、`estimateNesting`、`parseBloomberg`、`parseGelonghui`、`snapshotToHtml`、`decodeHtml`（內容、內容型別各一）、`logText`（`htmlToText` 經 `estimateVisibleText` 與 `parseGelonghui` 量測）。於頁面內執行之 `getDeepText` 另於 `unit-getDeepText` 量測。經檢視為線性而未改寫：`fetchWebByCamofox` 之 heading 比對（以行首錨定）、`parseGelonghui` 之 content 比對與跳脫還原、各處 `\s+` 收斂。只比對網址者（`routeByUrl`、`fetchMsn`、`defaultAdapters`）輸入短且以行首錨定，不列。`findAdapter` 之 RegExp 為使用端所給，不在本套件之責。
 - 新增比對式時：於 `unit-linearScan` 之 `SITES` 加該站點與其片段（片段取比對式之各段字面，含只有開頭而無結尾者）。
 - 守門：`test/unit-linearScan.test.mjs`、`unit-nestingDepth.test.mjs`。
 

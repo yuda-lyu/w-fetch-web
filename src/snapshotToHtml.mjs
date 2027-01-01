@@ -2,17 +2,30 @@ import isstr from 'wsemi/src/isstr.mjs'
 import escHtml from './escHtml.mjs'
 
 
-//「角色: 文字」之各角色、所轉成之標籤、文字是否可能外包一層引號
+//「角色: 文字」之各角色與所轉成之標籤
 let ROLES = [
-    ['paragraph', 'p', false],
-    ['listitem', 'li', false],
-    ['strong', 'strong', true],
-    ['emphasis', 'em', true],
-    ['text', 'span', true],
+    ['paragraph', 'p'],
+    ['listitem', 'li'],
+    ['strong', 'strong'],
+    ['emphasis', 'em'],
+    ['text', 'span'],
 ]
 
 
-//整段恰由一對同種引號包住者去除該層引號, 其餘原樣
+//雙引號內之跳脫還原為原字元, 單次由左至右掃描; 不在表內者原樣
+//
+//snapshot之文字含冒號加空白、起首為引號等情形時整段外包雙引號, heading、img、option之名稱則一律外包雙引號,
+//其內之雙引號、反斜線與控制字元以反斜線跳脫: 文字為二位之x碼, 名稱為四位之u碼(JSON字串)
+//
+//原本: 只判斷是否為外包之引號, 跳脫照留
+//為何不足: 「他說: "好"」成為「他說: \"好\"」, img與option之名稱於第一個跳脫之雙引號處截斷
+let UNESC = Object.freeze({ '"': '"', '\\': '\\', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t' })
+function unescapeQuoted(s) {
+    return s.replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(["\\bfnrt]))/g, (m, x, u, c) => (c === undefined ? String.fromCharCode(parseInt(x || u, 16)) : UNESC[c]))
+}
+
+
+//整段恰由一對同種引號包住者去除該層引號, 其為雙引號者另還原跳脫; 其餘原樣
 //
 //原本: 開頭與結尾之引號各自去除
 //為何不足: 文字自身之引號只在一端者(如 He said "yes"、'90年代)少掉一個字元, 兩端各屬不同引文者("a"與"b")亦同
@@ -36,7 +49,7 @@ function _unquote(s) {
             return s
         }
     }
-    return inner
+    return q === '"' ? unescapeQuoted(inner) : inner
 }
 
 
@@ -47,12 +60,12 @@ function _matchRole(line) {
     if (!hit) {
         return null
     }
-    let [role, tag, isQuotable] = hit
-    let text = line.slice(role.length + 1).trimStart()
-    if (isQuotable) {
-        text = _unquote(text)
-    }
-    return /^.+$/.test(text) ? { tag, text } : null
+    let [role, tag] = hit
+    let raw = line.slice(role.length + 1).trimStart()
+
+    //換行字元之檢查須先於還原: 還原所得之換行字元屬於文字
+    let text = /^.+$/.test(raw) ? _unquote(raw) : ''
+    return text === '' ? null : { tag, text }
 }
 
 
@@ -97,7 +110,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         let headingMatch = trimmed.match(/^(?:')?heading\s+"(.+?)"\s*\[level=(\d)\]/)
         if (headingMatch) {
             let lvl = headingMatch[2]
-            htmlParts.push(`<h${lvl}>${escHtml(headingMatch[1])}</h${lvl}>`)
+            htmlParts.push(`<h${lvl}>${escHtml(unescapeQuoted(headingMatch[1]))}</h${lvl}>`)
             continue
         }
 
@@ -109,10 +122,10 @@ function snapshotToHtml(snapshot, pageTitle = '') {
             continue
         }
 
-        //img "alt"
-        let imgMatch = trimmed.match(/^img\s+"(.+?)"/)
+        //img "alt"; 跳脫之雙引號不作為結尾
+        let imgMatch = trimmed.match(/^img\s+"((?:\\.|(?!["\\]).)+)"/)
         if (imgMatch) {
-            htmlParts.push(`<img alt="${escHtml(imgMatch[1])}">`)
+            htmlParts.push(`<img alt="${escHtml(unescapeQuoted(imgMatch[1]))}">`)
             continue
         }
 
@@ -125,9 +138,9 @@ function snapshotToHtml(snapshot, pageTitle = '') {
         }
 
         //option "..." (微信附註)
-        let optionMatch = trimmed.match(/^(?:')?option\s+"(.+?)"/)
+        let optionMatch = trimmed.match(/^(?:')?option\s+"((?:\\.|(?!["\\]).)+)"/)
         if (optionMatch) {
-            htmlParts.push(`<p>${escHtml(optionMatch[1])}</p>`)
+            htmlParts.push(`<p>${escHtml(unescapeQuoted(optionMatch[1]))}</p>`)
             continue
         }
 
@@ -156,4 +169,7 @@ function snapshotToHtml(snapshot, pageTitle = '') {
 }
 
 
+export {
+    unescapeQuoted
+}
 export default snapshotToHtml

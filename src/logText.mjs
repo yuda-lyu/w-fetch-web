@@ -1,18 +1,14 @@
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
-import maskDiagHttpUrl from 'wsemi/src/maskDiagHttpUrl.mjs'
+import { maskUrlsIn } from './maskUrl.mjs'
 
 
 //過程訊息(console與stderr)之文字處理: 本模組為其單一實作
 //
 //原本: 各處只以maskDiagText遮罩帳密與名稱為token、password、secret、api_key類之查詢參數
 //為何不足: 名稱不在該清單內之參數(如識別碼、簽章、信箱)仍完整寫入紀錄
-//現在: 文字內之http(s)網址一律只留協定、主機、埠與路徑, 查詢參數與#片段整段不輸出; 其餘文字照原遮罩
-//      只作用於過程訊息; 結果之url、finalUrl、message照舊
+//現在: 文字內之http(s)網址一律只留協定、主機、埠與路徑, 查詢參數與#片段整段不輸出(見maskUrl.mjs); 其餘文字照原遮罩
+//      失敗結果之url與message另由各組成處處置, 成功結果之url與finalUrl不去除
 //安裝方須配合: 以紀錄文字比對完整網址者改以結果之欄位比對
-
-
-//文字內之http(s)網址; 雙斜線可省略(https:example.com/a亦為有效書寫)。單引號可出現在路徑內, 不作為結尾
-let RE_URL = /https?:[^\s"<>]+/gi
 
 
 /**
@@ -32,7 +28,7 @@ let RE_URL = /https?:[^\s"<>]+/gi
  *
  */
 function logText(s) {
-    return maskDiagText(s.replace(RE_URL, (u) => (/[?#@]/.test(u) ? maskDiagHttpUrl(u, { keepPath: true }) : u)))
+    return maskDiagText(maskUrlsIn(s))
 }
 
 

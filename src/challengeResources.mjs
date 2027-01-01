@@ -40,7 +40,7 @@ let VERIFY_SELECTORS = [
 //
 //此值先前在fetchWebByPlaywrightHead內手寫，是同一份知識的**第三份**複本——
 //而本檔第1行自稱「單一擁有者」、檔頭還記著上一次就是從該檔收斂過來的。
-//宣告收斂完成卻留下一份沒收，是同一份知識上的第二次同型錯誤（見CLAUDE_experience.md一）
+//宣告收斂完成卻留下一份沒收，是同一份知識上的第二次同型錯誤（見sgud/exp/experience_20261209.md一）
 let CF_FRAME_HOST = 'challenges.cloudflare.com'
 
 

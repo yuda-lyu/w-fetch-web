@@ -1,6 +1,7 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import cstr from 'wsemi/src/cstr.mjs'
 import isValidUrl from './isValidUrl.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 /**
@@ -11,7 +12,7 @@ import isValidUrl from './isValidUrl.mjs'
  * @param {String} url 輸入待檢核網址字串
  * @param {String} method 輸入抓取方法名稱字串，將寫入結果物件之method欄位
  * @param {String} fetchedAt 輸入抓取時間字串，將寫入結果物件之fetchedAt欄位
- * @returns {Object|null} 網址無效時回傳錯誤結果物件{status:'error',url,message,reason:'invalid-url',method,fetchedAt,attempts:0}，網址有效時回傳null
+ * @returns {Object|null} 網址無效時回傳錯誤結果物件{status:'error',url,message,reason:'invalid-url',method,fetchedAt,attempts:0}（url只留協定、主機、埠與路徑），網址有效時回傳null
  * @example
  *
  * import getUrlErrorResult from './src/getUrlErrorResult.mjs'
@@ -32,7 +33,7 @@ function getUrlErrorResult(url, method, fetchedAt) {
     }
 
     if (!isValidUrl(url)) {
-        return { status: 'error', url, message: 'invalid url (must be http/https)', reason: 'invalid-url', method, fetchedAt, attempts: 0 }
+        return { status: 'error', url: maskUrl(url), message: 'invalid url (must be http/https)', reason: 'invalid-url', method, fetchedAt, attempts: 0 }
     }
 
     return null

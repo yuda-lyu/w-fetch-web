@@ -8,6 +8,7 @@ import navigateWithRedirectWait from './navigateWithRedirectWait.mjs'
 import extractPageContent from './extractPageContent.mjs'
 import errText from './errText.mjs'
 import dropUrlAuth from './dropUrlAuth.mjs'
+import maskUrl from './maskUrl.mjs'
 import { getOptP0Int, getOptBool } from './getOpt.mjs'
 import { getBrowserPageOptions } from './requestIdentity.mjs'
 import { checkHttpStatus } from './httpStatus.mjs'
@@ -79,7 +80,7 @@ async function _runOnce(url, opt, cfg, o) {
         }
         catch (err) {
             let launchCode = _launchCodeOf(err)
-            return { ok: false, retryable: !isFatalLaunchCode(launchCode), message: errText(err), launchCode }
+            return { ok: false, retryable: !isFatalLaunchCode(launchCode), message: errText(err, url), launchCode }
         }
 
         //套用呼叫端指定之HTTP請求身分
@@ -139,8 +140,8 @@ async function _runOnce(url, opt, cfg, o) {
     }
     catch (err) {
 
-        //導航等錯誤之訊息常含完整網址, errText遮罩其中之憑證
-        return await _judgeAfterError(guard, page) || { ok: false, message: errText(err) }
+        //導航等錯誤之訊息常含完整網址, errText去除其查詢參數與帳密
+        return await _judgeAfterError(guard, page) || { ok: false, message: errText(err, url) }
     }
     finally {
         if (browser) {
@@ -167,7 +168,7 @@ async function _runOnce(url, opt, cfg, o) {
  * @param {Object} cfg.launch 輸入w-playwright之launchChromium之參數物件(其合併守門參數後轉交Playwright之chromium.launch)
  * @param {Function} [cfg.onPage=null] 輸入開頁後、導航前之前置處理async函數，簽章為(page)，預設null
  * @param {Function} [cfg.afterNavigate=null] 輸入導航後、取內容前之處理async函數，簽章為(page,opt)，其回傳物件會併入成功結果，預設null
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,httpCode,...cfg.afterNavigate之回傳,method,fetchedAt,attempts}，失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（reason為'http-error'、'playwright-error'或'internal-address'），因走到內網而擋下者另帶finalUrl（該內網網址），瀏覽器於本機起不來者另帶launchCode，本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,httpCode,...cfg.afterNavigate之回傳,method,fetchedAt,attempts}，失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（失敗時之url只留協定、主機、埠與路徑）（reason為'http-error'、'playwright-error'或'internal-address'），因走到內網而擋下者另帶finalUrl（該內網網址），瀏覽器於本機起不來者另帶launchCode，本函數不會reject
  */
 async function runPlaywright(url, opt, cfg) {
 
@@ -228,7 +229,7 @@ async function runPlaywright(url, opt, cfg) {
     //前者不該重試(4xx)且是站方回應, 後者是本地環境或網路問題
     return {
         status: 'error',
-        url,
+        url: maskUrl(url),
         message: r.message,
         reason: r.reason || REASON_PLAYWRIGHT_ERROR,
         httpCode: r.httpCode,

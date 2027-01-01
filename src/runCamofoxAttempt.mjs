@@ -7,10 +7,10 @@ import cstr from 'wsemi/src/cstr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import waitFun from 'wsemi/src/waitFun.mjs'
 import genID from 'wsemi/src/genID.mjs'
-import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import execProcessKillPid from 'wsemi/src/execProcessKillPid.mjs'
 import execProcessList from 'wsemi/src/execProcessList.mjs'
 import errText from './errText.mjs'
+import { maskUrlText } from './maskUrl.mjs'
 import dropUrlAuth from './dropUrlAuth.mjs'
 import joinSnapshot from './joinSnapshot.mjs'
 import { findBrowsers, findOrphans } from './camofoxOrphans.mjs'
@@ -272,8 +272,8 @@ function _waitReady(base, maxMs, isDead) {
 //
 //first為null即未取得第一段, 由呼叫端判定
 //
-//getSegment簽章為(offset), 回傳{seg,fail}; 成功回{text}; 走到內網者回{fail}; 其餘回{why}, 其中頁面已改變而值得由第一段重取者另帶isChanged
-async function _takeRest(first, getSegment) {
+//getSegment簽章為(offset), 回傳{seg,fail}; url為所抓之網址, 供訊息之遮蔽; 成功回{text}; 走到內網者回{fail}; 其餘回{why}, 其中頁面已改變而值得由第一段重取者另帶isChanged
+async function _takeRest(first, getSegment, url) {
     if (first === null) {
         return {}
     }
@@ -286,7 +286,7 @@ async function _takeRest(first, getSegment) {
             return { why: `more than ${SEGMENT_MAX} segments` }
         }
         let offset = last.nextOffset
-        let r = await getSegment(offset).catch((err) => ({ why: errText(err) }))
+        let r = await getSegment(offset).catch((err) => ({ why: errText(err, url) }))
         if (r.fail || r.why) {
             return r
         }
@@ -330,8 +330,8 @@ async function _runSession(base, url, cfg, guard, getRemain) {
     let tabId = createJson?.tabId
     if (!tabId) {
 
-        //server回報之錯誤可能回顯網址, 遮罩其中之憑證
-        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: maskDiagText('tab creation failed: ' + (createJson?.error || createJson?.message || 'no tabId')) }
+        //server回報之錯誤可能回顯網址, 去除其查詢參數與帳密
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'tab creation failed: ' + maskUrlText(String(createJson?.error || createJson?.message || 'no tabId'), url) }
     }
 
     //可用於取snapshot之剩餘毫秒: 其後之查主機名不可截短(逾時即視為查不到而放行), 故先留出其時間, 使單次嘗試不逾總時限
@@ -408,7 +408,7 @@ async function _runSession(base, url, cfg, guard, getRemain) {
             if (fail) {
                 return fail
             }
-            whole = await _takeRest(snap, getSegment)
+            whole = await _takeRest(snap, getSegment, url)
             if (whole.fail) {
                 return whole.fail
             }
@@ -435,7 +435,7 @@ async function _runSession(base, url, cfg, guard, getRemain) {
 
         //最後一次未取得者, 無從得知內容是否確實不足
         if (lastErr !== null) {
-            let why = errText(lastErr)
+            let why = errText(lastErr, url)
             return isAgain ? incomplete(why) : { ok: false, reason: REASON_CAMOFOX_ERROR, message: 'snapshot request failed: ' + why }
         }
         return { ok: false, retryable: false, reason: 'camofox-empty', message: `camofox snapshot empty (${text.length} chars)` }
@@ -514,7 +514,7 @@ async function runCamofoxAttempt(url, cfg) {
         let deadWhy = ''
         let dead = new Promise((resolve) => {
             serverProc.on('error', (err) => {
-                deadWhy = 'camofox server spawn failed: ' + errText(err)
+                deadWhy = 'camofox server spawn failed: ' + errText(err, url)
                 resolve(false)
             })
             serverProc.on('exit', (code, signal) => {
@@ -538,7 +538,7 @@ async function runCamofoxAttempt(url, cfg) {
     catch (err) {
 
         //spawn之部分失敗(如Windows之UNKNOWN)為同步拋出而不經error事件, 此時尚未取得行程, 同屬server起不來
-        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: errText(err), ...(serverProc === null ? { launchCode: 'E_SPAWN', retryable: false } : {}) }
+        return { ok: false, reason: REASON_CAMOFOX_ERROR, message: errText(err, url), ...(serverProc === null ? { launchCode: 'E_SPAWN', retryable: false } : {}) }
     }
     finally {
 

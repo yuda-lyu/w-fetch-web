@@ -26,7 +26,7 @@ let ENV_KEY = 'WFW_FAKE_CAMOFOX'
 
 let URL_T = 'https://a.invalid/page'
 let INTERNAL = 'http://169.254.169.254/latest/?token=abc'
-let INTERNAL_MASKED = 'http://169.254.169.254/latest/?token=***'
+let INTERNAL_MASKED = 'http://169.254.169.254/latest/'
 let PUBLIC = async () => [{ address: '93.184.216.34', family: 4 }]
 let LOCAL = async () => [{ address: '10.0.0.1', family: 4 }]
 
@@ -197,9 +197,9 @@ describe('Camofox階之位址檢查與啟動失敗代碼(經fetchWebByCamofox)',
     }
 
     it('未安裝者為camofox-not-found, 帶E_NOT_INSTALLED', async function() {
-        let t = await withoutCamofox(() => fetchWebByCamofox(URL_T, { useShowLog: false }))
-        let r = [t.status, t.reason, t.launchCode, t.attempts]
-        assert.strict.deepEqual(r, ['error', 'camofox-not-found', 'E_NOT_INSTALLED', 0])
+        let t = await withoutCamofox(() => fetchWebByCamofox('https://u:pw@h.invalid/a/b?id=user-7#c', { useShowLog: false }))
+        let r = [t.status, t.reason, t.launchCode, t.attempts, t.url]
+        assert.strict.deepEqual(r, ['error', 'camofox-not-found', 'E_NOT_INSTALLED', 0, 'https://h.invalid/a/b'])
     })
 
     //推導之目標查不到名稱者於起server前即失敗, 故不起任何server

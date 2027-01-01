@@ -131,7 +131,7 @@ async function runFetchSafely(fn, url, opt, reason, pre) {
     catch (err) {
 
         //await同時涵蓋同步拋錯與async reject
-        return { status: 'error', reason, message: pre + 'error: ' + errText(err) }
+        return { status: 'error', reason, message: pre + 'error: ' + errText(err, url) }
     }
 
     //回傳值之欄位只在此讀一次(讀取契約); 非物件者留給checkFetched判為無效

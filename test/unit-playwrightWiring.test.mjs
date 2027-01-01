@@ -159,7 +159,7 @@ describe('瀏覽器啟動經w-playwright之接線', function() {
 
 
 let CRED = 'https://u:pw-secret1@h.invalid/p?token=tk-secret1'
-let CRED_MASKED = 'https://***@h.invalid/p?token=***'
+let CRED_MASKED = 'https://h.invalid/p'
 
 
 //攔截console與stderr之全部輸出
@@ -266,7 +266,7 @@ describe('假瀏覽器之抓取流程: 遮罩與過程訊息', function() {
 
     this.timeout(60000)
 
-    it('導航錯誤之message遮罩網址帳密與token', async function() {
+    it('導航錯誤之message內之網址去除查詢參數與帳密', async function() {
         let t = await withFakeBrowser(pageGotoThrows('page.goto: net::ERR_X at ' + CRED), () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false }))
         let r = [t.reason, t.message]
         let rr = ['playwright-error', 'page.goto: net::ERR_X at ' + CRED_MASKED]

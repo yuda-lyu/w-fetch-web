@@ -1,5 +1,6 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import { fetchedAtLocal } from './fetchedAt.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 /**
@@ -112,9 +113,11 @@ function finalize(url, result, attempts) {
 
     //reason為失敗歸因, 供呼叫端辨識「adapter程式錯誤」與「頁面真的沒內容」等不同情形,
     //以決定要重試、告警或修adapter; 無reason時不輸出該欄, 維持既有形狀
+    //
+    //url只留協定、主機、埠與路徑, 理由見maskUrl.mjs
     let out = {
         status: 'error',
-        url,
+        url: maskUrl(url),
         message: result.message || 'all methods failed',
         fetchedAt: fetchedAtLocal(),
         attempts,
@@ -124,7 +127,8 @@ function finalize(url, result, attempts) {
     }
 
     //因走到內網而擋下者帶該網址: 呼叫端認可時可直接以它再呼叫一次
-    if (isestr(result.finalUrl) && result.finalUrl !== url) {
+    //與輸出之url比較: 所抓網址即為內網而帶查詢參數者, url已去除該部分, 省略本欄即無從再呼叫
+    if (isestr(result.finalUrl) && result.finalUrl !== out.url) {
         out.finalUrl = result.finalUrl
     }
 

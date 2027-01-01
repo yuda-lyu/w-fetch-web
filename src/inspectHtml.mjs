@@ -2,6 +2,7 @@ import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
+import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import estimateVisibleText from './estimateVisibleText.mjs'
 import dropNonText from './dropNonText.mjs'
 import { DETECT_PASS, DETECT_CAPTCHA, DETECT_VERIFY, DETECT_REDIRECT, DETECT_EMPTY, REDIRECT_WAIT_MS } from './constants.mjs'
@@ -315,7 +316,7 @@ let DETECTORS = [
         //曾有一輪把本條改標strong, 理由是「真殼頁visible約1822, 超過閘門故不會執行」——
         //**那個1822是錯的數字**, 抄自上一輪自己寫的註解而未重量(實際為724/775, 且真殼頁是0)。
         //改標strong後真實/topics/頁由success變成error, 是一次實際迴歸。
-        //教訓見CLAUDE_experience.md二之1: 上一輪的自己寫的註解, 這一輪當成事實繼承。
+        //教訓見sgud/exp/experience_20261209.md二之1: 上一輪的自己寫的註解, 這一輪當成事實繼承。
         //
         //判準粒度則保留改進: 比對'<c-wiz'這個**元素起始標記**而非裸字'c-wiz',
         //使談論Google News版面的短文不致誤判(裸字連內文提及都會命中)。真殼頁的c-wiz是HTML元素,
@@ -350,15 +351,6 @@ let DETECTORS = [
         test: (c) => c.html.length > EMPTY_HTML_MIN_BYTES && c.visible.length < EMPTY_VISIBLE_MAX,
     },
 ]
-
-
-//標記Promise之拒絕已被處理, 避免成為未處理之拒絕(只用於已由ispm判為Promise者)
-function _swallow(p) {
-    try {
-        p.then(() => {}, () => {})
-    }
-    catch {}
-}
 
 
 /**
@@ -423,7 +415,7 @@ function inspectHtml(html, opt = {}) {
     //它要豁免的是套件對全世界頁面所下的猜測, 不是呼叫端自己下的判準。
     //此前兩者共用一個布林, 於是adapter一宣告豁免, 呼叫端註冊的判識器也一起失效——
     //而detectorContract檔頭明寫「套件保證註冊的判識器一定會被比對」, 該保證當時不成立。
-    //兩個不同擁有者共用一個開關, 是CLAUDE_rulebook.md〇「閘門的軸與被閘的軸必須是同一個」所禁。
+    //兩個不同擁有者共用一個開關, 是sgud/rule/rulebook_axes.md〇「閘門的軸與被閘的軸必須是同一個」所禁。
     //
     //opt.inspect為總開關則不在此列: 它是呼叫端對本次呼叫的明確指示, 兩邊都關是他自己的決定
     let useBuiltin = getOptBool(opt, 'builtin', true)
@@ -465,7 +457,7 @@ function inspectHtml(html, opt = {}) {
         //現在: 標記該Promise之拒絕已被處理, 略過該項並警告(同test拋錯之處置)
         //安裝方須配合: test改為同步函數; 需要非同步資訊者於註冊前自行取得, 經閉包帶入
         if (ispm(hit)) {
-            _swallow(hit)
+            pm2resolve(() => hit)()
             if (useShowLog && d.id) {
                 console.warn('[inspectHtml] detector ' + d.id + ' error: test must be synchronous — skipped')
             }
@@ -491,7 +483,8 @@ function inspectHtml(html, opt = {}) {
             //回傳Promise(如async函數)者同時標記其拒絕已被處理
             if (!isstr(message)) {
                 if (ispm(message)) {
-                    _swallow(message)
+                    let pm = message
+                    pm2resolve(() => pm)()
                 }
                 if (useShowLog && d.id) {
                     console.warn('[inspectHtml] detector ' + d.id + ' message error: message must be a string')

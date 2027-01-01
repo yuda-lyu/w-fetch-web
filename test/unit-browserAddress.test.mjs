@@ -13,7 +13,7 @@ import { withProxyEnv, pageOf } from './tools/netEnv.mjs'
 
 
 let INTERNAL = 'http://169.254.169.254/latest/?token=abc'
-let INTERNAL_MASKED = 'http://169.254.169.254/latest/?token=***'
+let INTERNAL_MASKED = 'http://169.254.169.254/latest/'
 let PUBLIC = async () => [{ address: '93.184.216.34', family: 4 }]
 let LOCAL = async () => [{ address: '10.0.0.1', family: 4 }]
 let FETCHERS = [['無頭', fetchWebByPlaywrightHeadless], ['有頭', fetchWebByPlaywrightHead]]

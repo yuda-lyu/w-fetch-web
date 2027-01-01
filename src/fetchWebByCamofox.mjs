@@ -4,8 +4,9 @@ import { DEFAULT_MAX_RETRIES, readRetryDelays } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import resolveCamofoxServer from './resolveCamofoxServer.mjs'
 import resolveCamofoxDriver from './resolveCamofoxDriver.mjs'
-import snapshotToHtml from './snapshotToHtml.mjs'
+import snapshotToHtml, { unescapeQuoted } from './snapshotToHtml.mjs'
 import runCamofoxAttempt from './runCamofoxAttempt.mjs'
+import maskUrl from './maskUrl.mjs'
 import { readNavTimeout } from './addressGuard.mjs'
 import { getOptPInt, getOptP0Int, getOptPort, getOptBool } from './getOpt.mjs'
 import { METHOD_CAMOFOX as METHOD } from './constants.mjs'
@@ -76,7 +77,7 @@ let SNAPSHOT_MIN_CHARS = 50
  * @param {Integer} [opt.maxDelayMs=15000] 輸入重試前等待之上限毫秒整數，預設15000
  * @param {Integer} [opt.navigationTimeoutMs=15000] 輸入查詢主機名之最長等待毫秒整數，預設15000；呼叫端給定之網址查不到名稱仍會續行，故至多等3秒
  * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避與snapshot重取訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}，因走到內網而擋下者另帶finalUrl（該內網網址，不含帳密），未安裝或server於本機起不來者另帶launchCode（'E_NOT_INSTALLED'、'E_SPAWN'、'E_START_TIMEOUT'），本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,contentKind,snapshot,snapshotChars,method,fetchedAt,attempts}（contentKind恆為'synthesized'，因內容由accessibility snapshot合成），失敗時為{status:'error',url,message,reason,method,fetchedAt,attempts}（失敗時之url只留協定、主機、埠與路徑），因走到內網而擋下者另帶finalUrl（該內網網址，不含帳密），未安裝或server於本機起不來者另帶launchCode（'E_NOT_INSTALLED'、'E_SPAWN'、'E_START_TIMEOUT'），本函數不會reject
  * @example
  *
  * import fetchWebByCamofox from './src/fetchWebByCamofox.mjs'
@@ -112,7 +113,7 @@ async function fetchWebByCamofox(url, opt = {}) {
     //notInstalled, 本階所需之套件未安裝, 不起server
     let notInstalled = (message) => ({
         status: 'error',
-        url,
+        url: maskUrl(url),
         message,
         reason: 'camofox-not-found',
         launchCode: 'E_NOT_INSTALLED',
@@ -175,7 +176,7 @@ async function fetchWebByCamofox(url, opt = {}) {
 
     if (r.ok) {
         //snapshot為每行一個節點, 錨定行首使每行只比對一次, 處理時間與輸入長度成正比
-        let pageTitle = r.snapshot.match(/^[ \t]*(?:- *)?'?heading\s+"(.+?)"\s*\[level=1\]/m)?.[1] || ''
+        let pageTitle = unescapeQuoted(r.snapshot.match(/^[ \t]*(?:- *)?'?heading\s+"(.+?)"\s*\[level=1\]/m)?.[1] || '')
         let html = snapshotToHtml(r.snapshot, pageTitle)
         return {
             status: 'success',
@@ -196,7 +197,7 @@ async function fetchWebByCamofox(url, opt = {}) {
 
     return {
         status: 'error',
-        url,
+        url: maskUrl(url),
         message: r.message,
         reason: r.reason,
         ...(r.finalUrl ? { finalUrl: r.finalUrl } : {}),

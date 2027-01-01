@@ -12,6 +12,7 @@ import http from 'http'
  * @param {Array} [opt.snapshots=[]] 輸入依序回傳之snapshot回應陣列，用盡則沿用最後一個
  * @param {String} [opt.tabId='tab-1'] 輸入建立tab時回傳之tabId字串，預設'tab-1'
  * @param {Boolean} [opt.failCreate=false] 輸入建立tab是否失敗布林值，預設false
+ * @param {Object} [opt.failCreateBody={error:'browser launch failed'}] 輸入建立tab失敗時之回應物件
  * @param {Boolean} [opt.notReady=false] 輸入就緒探測是否一律回500布林值，用於驅動server未就緒分支，預設false
  * @param {Boolean} [opt.failSnapshot=false] 輸入取snapshot時是否毀斷連線布林值，用於驅動傳輸層失敗分支，預設false
  * @param {Integer} [opt.port=0] 輸入監聽埠號整數，0代表由系統指派，預設0
@@ -65,7 +66,7 @@ function camofoxServerFake(opt = {}) {
                 //須讀完request body, 否則連線不會結束
                 req.resume()
                 if (failCreate) {
-                    send(200, { error: 'browser launch failed' })
+                    send(200, opt.failCreateBody || { error: 'browser launch failed' })
                     return
                 }
                 send(200, { tabId })

@@ -329,7 +329,7 @@ describe('browserGuard之接線盤點', function() {
         let seam = hit(/\bsetBrowserTypeForTest\s*\(/)
         let launch = hit(/\blaunchChromium(Persistent)?\s*\(/)
         let direct = [...files, ...listMjs('src')].filter((f) => importsOf(fs.readFileSync(f, 'utf8')).some((s) => /^(playwright|playwright-core|puppeteer|puppeteer-core)(\/|$)/.test(s)))
-        assert.strict.deepEqual(seam, ['test/tools/noBrowser.mjs', 'test/tools/sharedChrome.mjs', 'test/unit-addressGuard.test.mjs', 'test/unit-browserAddress.test.mjs', 'test/unit-playwrightWiring.test.mjs'])
+        assert.strict.deepEqual(seam, ['test/tools/noBrowser.mjs', 'test/tools/sharedChrome.mjs', 'test/unit-addressGuard.test.mjs', 'test/unit-browserAddress.test.mjs', 'test/unit-maskUrl.test.mjs', 'test/unit-playwrightWiring.test.mjs'])
         assert.strict.deepEqual(launch, [])
         assert.strict.deepEqual(direct, [])
     })

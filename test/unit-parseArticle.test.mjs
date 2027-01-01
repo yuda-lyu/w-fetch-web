@@ -267,6 +267,30 @@ describe('錯誤邊界與輸入形態(本函數不會reject, 回傳形狀固定)
 })
 
 
+describe('adapter之parse拋錯', function() {
+
+    //spec: 失敗結果之message不含該次網址之查詢值(README〈結果物件〉)
+    it('回success:false與parse-error, 請求網址之查詢值單獨出現者遮蔽', async function() {
+        let parse = () => {
+            throw new Error('bad id seven-777')
+        }
+        let t = await parseArticle('<p>a</p>', 'https://example.com/a?id=seven-777', { type: 'hit', adapter: { id: 'a', parse }, ctx: {} })
+        assert.strict.deepEqual(t, { success: false, reason: 'parse-error', message: 'adapter a parse error: bad id ***' })
+    })
+
+    it('Readability路徑之例外: 訊息取自原錯誤, 請求網址之查詢值單獨出現者遮蔽', async function() {
+        let html = {
+            indexOf: () => {
+                throw new Error('bad id seven-777')
+            },
+        }
+        let t = await parseArticle(html, 'https://example.com/a?id=seven-777', null)
+        assert.strict.deepEqual(t, { success: false, reason: 'parse-error', message: 'parse error: bad id ***' })
+    })
+
+})
+
+
 describe('title取法', function() {
 
     it('JSON-LD之headline優先於<title>', async function() {

@@ -366,9 +366,9 @@ describe('階梯升級', function() {
             let t = await run(u, fs)
 
             //第4層(depth=3)不再提取, 該網址本身命中_requiresJsRedirect故跳過curl,
-            //三個瀏覽器階皆由假函數回失敗, 最終為error。curl未被呼叫即證明分流生效
-            let r = [t.status, t.url.startsWith(self), t.url === URL_PLAIN, fs.counts()]
-            let rr = ['error', true, false, [0, 1, 1, 1]]
+            //三個瀏覽器階皆由假函數回失敗, 最終為error。curl未被呼叫即證明分流生效; 失敗結果之url只留來源與路徑(R-DIAG-MASK)
+            let r = [t.status, t.url, fs.counts()]
+            let rr = ['error', 'https://www.linkedin.com/redir/redirect', [0, 1, 1, 1]]
             assert.strict.deepEqual(r, rr)
         })
 

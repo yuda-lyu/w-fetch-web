@@ -1,5 +1,5 @@
 import assert from 'assert/strict'
-import { RAW_TEXT, nextTag, rawTextEnd } from '../src/scanTags.mjs'
+import { RAW_TEXT, readTag, nextTag, rawTextEnd } from '../src/scanTags.mjs'
 import estimateVisibleText from '../src/estimateVisibleText.mjs'
 
 
@@ -32,6 +32,18 @@ describe('scanTags', function() {
     it('標籤或註解未結束者回null', function() {
         let r = ['<p', '<p title="a>', '<!-- <p>', '', 'abc'].map((v) => nextTag(v, 0))
         let rr = [null, null, null, null, null]
+        assert.deepEqual(r, rr)
+    })
+
+    it('readTag: 指定位置之標籤; 未結束者end為-1, 其後非字母者回null', function() {
+        let r = ['<P title="1>0">', '</b >', '<p', '<a b="', '< b>', '<>', '<!-- <x> -->', '</>', '<1>'].map((v) => readTag(v, 0))
+        let rr = [
+            { name: 'p', isClose: false, start: 0, end: 14 },
+            { name: 'b', isClose: true, start: 0, end: 4 },
+            { name: 'p', isClose: false, start: 0, end: -1 },
+            { name: 'a', isClose: false, start: 0, end: -1 },
+            null, null, null, null, null,
+        ]
         assert.deepEqual(r, rr)
     })
 

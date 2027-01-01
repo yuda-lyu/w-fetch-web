@@ -142,7 +142,7 @@ async function fetchMsn(url, opt, ctx) {
         r = await curl(API_BASE + ctx.id, copyOpt(opt, { headers: undefined, _depth }))
     }
     catch (err) {
-        return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + errText(err) }
+        return { status: 'error', reason: 'fetcher-error', message: 'msn api: ' + errText(err, url) }
     }
 
     //抓取失敗(含 410 內容不存在、400 等)原樣帶回其歸因, 不改寫——那是抓取層已登記之值域

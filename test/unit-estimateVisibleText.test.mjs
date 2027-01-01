@@ -11,6 +11,45 @@ describe('estimateVisibleText', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    //標籤結尾依HTML標準: 屬性值引號內之'>'不算; 引號只在等號之後才開始一個屬性值
+    it('屬性值含>之標籤整個移除, 其餘屬性不成為文字', function() {
+        let cases = [
+            ['<body><a title="1 > 0" class="x">abc</a></body>', 'abc'],
+            ['<body><a title=\'a>b>c\' id=d>abc</a>def</body>', 'abcdef'],
+            ['<body><img alt="a -> b"/>abc<br data-x = ">">def</body>', 'abcdef'],
+            ['<body><a title="it\'s > x">abc</a></body>', 'abc'],
+            ['<body><p a"b>abc</p><p a=b"c>def</p></body>', 'abcdef'],
+            ['<body><button onclick="if (a > 1 && b < 2) { go() }">abc</button></body>', 'abc'],
+        ]
+        let r = cases.map(([html]) => [html, estimateVisibleText(html)])
+        assert.strict.deepEqual(r, cases)
+    })
+
+    it('引號不成對者自該標籤起以其後第一個>為結尾, 其後文字不丟失', function() {
+        let cases = [
+            ['<div><a title="x>abc</a>def</div>', 'abcdef'],
+            ['<div><a title="1>0">ab</a><a title=\'x>cd</a><b title="2>1">ef</b></div>', 'abcd1">ef'],
+            ['<p>abc</p><a title="x', 'abc<a title="x'],
+        ]
+        let r = cases.map(([html]) => [html, estimateVisibleText(html)])
+        assert.strict.deepEqual(r, cases)
+    })
+
+    it('不是標籤之<照原方式處置', function() {
+        let cases = [
+            ['a<>b<c>d', 'a<>bd'],
+            ['a < b > c', 'a c'],
+            ['<!doctype html><?xml version="1.0"?>a', 'a'],
+            ['<<b>a', 'a'],
+            ['<!doctype html><a title="1>0">x</a>', 'x'], //其後之標籤仍逐一判定
+            ['a<><a title="1>0">x</a>', 'a<>x'],
+            ['a<b', 'a<b'],
+            ['a < b', 'a < b'],
+        ]
+        let r = cases.map(([html]) => [html, estimateVisibleText(html)])
+        assert.strict.deepEqual(r, cases)
+    })
+
     it('移除script與style內容', function() {
         let r = estimateVisibleText('<body><script>var a=1</script><style>p{color:red}</style><div>xyz</div></body>')
         let rr = 'xyz'

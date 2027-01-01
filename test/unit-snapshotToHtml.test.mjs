@@ -59,7 +59,10 @@ describe('snapshotToHtml', function() {
             ['- text: "a" and "b"', '"a" and "b"'],
             ['- text: \'90s music', '\'90s music'],
             ['- text: "abc\'', '"abc\''],
-            ['- text: "say \\"hi\\" now"', 'say \\"hi\\" now'],
+            ['- text: "say \\"hi\\" now"', 'say "hi" now'],
+            ['- paragraph: "abc: def"', 'abc: def'],
+            ['- listitem: "- abc"', '- abc'],
+            ['- paragraph: He said "yes"', 'He said "yes"'],
             ['- text: "abc\\"', '"abc\\"'],
             ['- strong: 5"', '5"'],
             ['- emphasis: "x', '"x'],
@@ -71,9 +74,36 @@ describe('snapshotToHtml', function() {
             ['- text:abc', 'abc'],
             ['- 一般文字 [e12]', '一般文字'],
         ]
-        let r = cases.map(([line]) => /<(p|span|strong|em)>(.*)<\/\1>/.exec(snapshotToHtml(line, 'T'))[2])
+        let r = cases.map(([line]) => /<(p|li|span|strong|em)>(.*)<\/\1>/.exec(snapshotToHtml(line, 'T'))[2])
         let rr = cases.map(([, text]) => text.replaceAll('"', '&quot;').replaceAll('\'', '&apos;'))
         assert.strict.deepEqual(r, rr)
+    })
+
+    //產生端(Playwright之accessibility snapshot): 文字需外包引號時為二位x碼, 名稱一律為JSON字串
+    it('雙引號內之跳脫還原: 文字與heading、img、option之名稱; 未外包引號者之反斜線為文字本身', function() {
+        let cases = [
+            ['- text: "a: \\"b\\""', '<span>a: "b"</span>'],
+            ['- paragraph: "\\"Yes\\" he said"', '<p>"Yes" he said</p>'],
+            ['- listitem: "c:\\\\dir: x"', '<li>c:\\dir: x</li>'],
+            ['- strong: "\\\\\\"n"', '<strong>\\"n</strong>'],
+            ['- emphasis: "a: \\x85b\\u4e2d\\tc"', '<em>a: \u0085b中\tc</em>'],
+            ['- paragraph: "a:\\nb"', '<p>a:\nb</p>'],
+            ['- text: "a: \\b\\f\\r."', '<span>a: \b\f\r.</span>'],
+            ['- text: a\u2028b', ''], //文字含行分隔字元者不收; 還原跳脫所得者屬於文字
+            ['- text: "a: \\q\\x8"', '<span>a: \\q\\x8</span>'],
+            ['- text: c:\\new "x"', '<span>c:\\new "x"</span>'],
+            ['- text: \'a\\nb\'', '<span>a\\nb</span>'],
+            ['- "a \\"b\\""', '<p>a "b"</p>'],
+            ['- heading "a \\"b\\"" [level=2]', '<h2>a "b"</h2>'],
+            ['- \'heading "a: \\"b\\" c" [level=3]\':', '<h3>a: "b" c</h3>'],
+            ['- img "a \\"b\\" c"', '<img alt="a "b" c">'],
+            ['- img "a\\\\" [ref=e1]', '<img alt="a\\">'],
+            ['- img "a" "b"', '<img alt="a">'],
+            ['- option "a \\"b\\" c" [selected]', '<p>a "b" c</p>'],
+            ['- img "\\"', ''],
+        ]
+        let r = cases.map(([line]) => [line, snapshotToHtml(line, 'T').replace(/^.*?<h1>T<\/h1>\n|<\/article>.*$/gs, '').replaceAll('&quot;', '"')])
+        assert.strict.deepEqual(r, cases)
     })
 
     it('整鍵加引號之結構標記仍略過', function() {

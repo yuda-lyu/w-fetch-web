@@ -15,10 +15,10 @@ import { htmlArticle } from './tools/serverForTest.mjs'
 
 let URL_T = 'https://example.invalid/a'
 let CRED = 'https://u:pw-secret1@h.invalid/p?token=tk-secret1'
-let CRED_MASKED = 'https://***@h.invalid/p?token=***'
 
-//過程訊息(console與stderr)之網址只留協定、主機、埠與路徑(src/logText.mjs)
-let CRED_LOG = 'https://h.invalid/p'
+//失敗結果之message與過程訊息之網址皆只留協定、主機、埠與路徑(src/maskUrl.mjs、src/logText.mjs)
+let CRED_MASKED = 'https://h.invalid/p'
+let CRED_LOG = CRED_MASKED
 
 
 let hasSecret = (s) => /secret\d/.test(String(s))
@@ -123,12 +123,12 @@ describe('例外值取訊息', function() {
 
 describe('憑證遮罩: 對外訊息', function() {
 
-    it('curl失敗之message含整行命令, 其中之帳密與token遮罩; url欄不改', async function() {
+    it('curl失敗之message含整行命令, 其中網址之查詢參數與帳密去除; url欄亦同', async function() {
         this.timeout(30000)
         let url = 'http://u:pw-secret1@127.0.0.1:1/a?token=tk-secret1&x=1'
         let t = await fetchWebByCurl(url, { maxRetries: 0, timeoutMs: 5000, useShowLog: false })
-        let r = [t.reason, t.url, t.message.includes('Command failed'), t.message.includes('token=***&x=1'), t.message.includes('http://***@127.0.0.1:1/'), hasSecret(t.message)]
-        let rr = ['curl-error', url, true, true, true, false]
+        let r = [t.reason, t.url, t.message.includes('Command failed'), t.message.includes('http://127.0.0.1:1/a'), hasSecret(JSON.stringify(t))]
+        let rr = ['curl-error', 'http://127.0.0.1:1/a', true, true, false]
         assert.strict.deepEqual(r, rr, t.message)
     })
 
@@ -161,7 +161,7 @@ describe('憑證遮罩: 對外訊息', function() {
     it('推導網址解析至內網之message遮罩', async function() {
         let t = await fetchWeb(URL_T, { method: 'curl', useShowLog: false, _depth: 1, _fetchers: { curl: async () => okResult(URL_T, { finalUrl: 'http://127.0.0.1/x?token=tk-secret1' }) } })
         let r = [t.reason, t.message]
-        let rr = ['internal-address', 'derived fetch resolved to an internal address: http://127.0.0.1/x?token=***']
+        let rr = ['internal-address', 'derived fetch resolved to an internal address: http://127.0.0.1/x']
         assert.strict.deepEqual(r, rr)
     })
 
@@ -189,14 +189,14 @@ describe('憑證遮罩: 過程訊息', function() {
         assert.strict.deepEqual(r, rr, out)
     })
 
-    it('轉址目標指向內網而停止之訊息不含目標之帳密與查詢參數; 結果之message照舊', async function() {
+    it('轉址目標指向內網而停止之訊息不含目標之帳密與查詢參數; 結果之message與url亦同', async function() {
         let target = 'http://u:pw-secret1@127.0.0.1/p?token=tk-secret1&id=user-7'
         let none = async () => {
             throw new Error('fetched')
         }
         let { r: t, out } = await capture(() => fetchWeb('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(target), { _fetchers: { curl: none, playwrightHeadless: none, playwrightHead: none, camofox: none } }))
-        let r = [t.reason, t.message, out.includes('internal address: http://127.0.0.1/p — aborted'), /user-7/.test(out), hasSecretOrQuery(out)]
-        let rr = ['internal-address', 'redirect target is an internal address: http://***@127.0.0.1/p?token=***&id=user-7', true, false, false]
+        let r = [t.reason, t.message, t.url, out.includes('internal address: http://127.0.0.1/p — aborted'), /user-7/.test(out), hasSecretOrQuery(out)]
+        let rr = ['internal-address', 'redirect target is an internal address: http://127.0.0.1/p', 'https://www.linkedin.com/redir/redirect', true, false, false]
         assert.strict.deepEqual(r, rr, out)
     })
 

@@ -285,6 +285,15 @@ describe('內建msn adapter', function() {
             assert.strict.deepEqual([r, curl.calls.length], [rr, 0])
         })
 
+        //spec: 失敗結果之message不含該次網址之查詢值(README〈結果物件〉)
+        it('接縫函數拋錯之訊息: 該次網址之查詢值單獨出現者亦遮蔽', async function() {
+            let curl = async () => {
+                throw new Error('refused seven-777 at AA2bZm9d')
+            }
+            let t = await fetchMsn(URL_MSN + '?cvid=seven-777', { _fetchers: { curl } }, ctx)
+            assert.strict.deepEqual([t.status, t.reason, t.message], ['error', 'fetcher-error', 'msn api: refused *** at AA2bZm9d'])
+        })
+
         it('接縫函數拋錯時不reject', async function() {
             let curl = async () => {
                 throw new Error('boom')

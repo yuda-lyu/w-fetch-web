@@ -212,7 +212,7 @@ describe('位址檢查: 瀏覽器階之輸入空間', function() {
         let r = [await g.begin('http://fail.invalid/a'), await g.begin('http://in.invalid/a?token=abc')]
         let rr = [
             { ok: false, reason: 'camofox-error', message: 'could not resolve host' },
-            { ok: false, retryable: false, reason: 'internal-address', message: 'derived fetch resolved to an internal address: http://in.invalid/a?token=***', finalUrl: 'http://in.invalid/a?token=abc' },
+            { ok: false, retryable: false, reason: 'internal-address', message: 'derived fetch resolved to an internal address: http://in.invalid/a', finalUrl: 'http://in.invalid/a?token=abc' },
         ]
         assert.strict.deepEqual(r, rr)
     })
@@ -435,7 +435,7 @@ describe('位址檢查: createAddressGuard', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('訊息依來源而異, 網址經遮罩', async function() {
+    it('訊息依來源而異, 網址去除查詢參數與帳密', async function() {
         let _lookup = mkLookup()
         let given = createAddressGuard({ _lookup })
         await given.begin('http://pub.invalid/', 1000)
@@ -445,9 +445,9 @@ describe('位址檢查: createAddressGuard', function() {
             internalMessage('target', 'http://127.0.0.1/?token=abc'),
         ]
         let rr = [
-            'redirected to an internal address: http://127.0.0.1/?token=***',
-            'derived fetch resolved to an internal address: http://***@127.0.0.1/',
-            'redirect target is an internal address: http://127.0.0.1/?token=***',
+            'redirected to an internal address: http://127.0.0.1/',
+            'derived fetch resolved to an internal address: http://127.0.0.1/',
+            'redirect target is an internal address: http://127.0.0.1/',
         ]
         assert.strict.deepEqual(r, rr)
     })

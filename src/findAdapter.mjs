@@ -94,7 +94,7 @@ async function findAdapter(url, adapters) {
             }
         }
         catch (err) {
-            return { type: 'error', id: adapter.id, message: 'adapter ' + adapter.id + ' match error: ' + errText(err) }
+            return { type: 'error', id: adapter.id, message: 'adapter ' + adapter.id + ' match error: ' + errText(err, url) }
         }
 
         if (hit) {

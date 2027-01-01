@@ -42,9 +42,9 @@ describe('轉址服務所帶之目標為內網', function() {
             for (let v of ['http://127.0.0.1/a', 'http://localhost./a?token=abc12345', 'http://[::1]/a']) {
                 let m = mk()
                 let t = await run(wrap(v), m)
-                r.push([t.status, t.reason, t.message, t.url === wrap(v), t.attempts, 'finalUrl' in t, m.counts()])
+                r.push([t.status, t.reason, t.message, t.url === wrap(v).split('?')[0], t.attempts, 'finalUrl' in t, m.counts()])
             }
-            let rr = ['http://127.0.0.1/a', 'http://localhost./a?token=***', 'http://[::1]/a']
+            let rr = ['http://127.0.0.1/a', 'http://localhost./a', 'http://[::1]/a']
                 .map((v) => ['error', 'internal-address', 'redirect target is an internal address: ' + v, true, [], false, [0, 0, 0, 0]])
             assert.strict.deepEqual(r, rr)
         })
@@ -80,7 +80,7 @@ describe('抓取結果走到內網', function() {
             let t = await run(URL_T, m, { _depth: 1 })
             r.push([t.reason, t.message, t.finalUrl, JSON.stringify(t).includes('404'), t.attempts, m.counts()])
         }
-        let message = 'derived fetch resolved to an internal address: http://169.254.169.254/latest/?token=***'
+        let message = 'derived fetch resolved to an internal address: http://169.254.169.254/latest/'
         let rec = { method: 'curl', status: 'blocked', type: 'empty', reason: 'internal-address', message }
         assert.strict.deepEqual(r, Array(2).fill(['internal-address', message, INTERNAL, false, [rec], [1, 0, 0, 0]]))
     })

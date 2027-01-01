@@ -7,6 +7,7 @@ import { DEFAULT_MAX_RETRIES, readRetryDelays } from './getRetryWaitMs.mjs'
 import withRetry from './withRetry.mjs'
 import errText from './errText.mjs'
 import dropUrlAuth from './dropUrlAuth.mjs'
+import maskUrl from './maskUrl.mjs'
 import { getOptPInt, getOptP0Int, getOptBool, MAX_TIMER_MS } from './getOpt.mjs'
 import { getCurlIdentity } from './requestIdentity.mjs'
 import { METHOD_CURL as METHOD } from './constants.mjs'
@@ -290,7 +291,7 @@ async function _runOnce(url, opt, cfg, onHttpCode) {
  * @param {String} [opt.acceptLanguage] 輸入自訂Accept-Language字串，未給時採requestIdentity.mjs之DEFAULT_ACCEPT_LANG
  * @param {Object} [opt.headers] 輸入自訂HTTP標頭物件，鍵為名稱、值為字串，與預設標頭同名(不分大小寫)者以此為準；只送往與起點同來源之各跳，推導而來之抓取不送。任一名稱或值不合者整個選項視為未給，值域見customHeaders.mjs
  * @param {Boolean} [opt.useShowLog=true] 輸入是否輸出重試退避訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,httpCode,finalUrl,contentKind,method,fetchedAt,attempts}（contentKind恆為'raw'；finalUrl為內容實際來源，未轉址時同url，帳密一律去除），失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（httpCode為最近一次收到之狀態碼，含先前之嘗試與轉址，從未收到者為undefined），因指向內網而擋下者另帶finalUrl（該內網網址，不含帳密），本函數不會reject
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，成功時為{status:'success',url,html,htmlLength,httpCode,finalUrl,contentKind,method,fetchedAt,attempts}（contentKind恆為'raw'；finalUrl為內容實際來源，未轉址時同url，帳密一律去除），失敗時為{status:'error',url,message,reason,httpCode,method,fetchedAt,attempts}（失敗時之url只留協定、主機、埠與路徑）（httpCode為最近一次收到之狀態碼，含先前之嘗試與轉址，從未收到者為undefined），因指向內網而擋下者另帶finalUrl（該內網網址，不含帳密），本函數不會reject
  * @example
  *
  * import fetchWebByCurl from './src/fetchWebByCurl.mjs'
@@ -393,8 +394,8 @@ async function fetchWebByCurl(url, opt = {}) {
         }
         catch (err) {
 
-            //curl之錯誤訊息含整行命令(網址、標頭), errText遮罩其中之憑證
-            let message = errText(err)
+            //curl之錯誤訊息含整行命令(網址、標頭), errText去除其中網址之查詢參數與帳密
+            let message = errText(err, url)
             return fail({
                 ...(ARGS_TOO_LONG.includes(err?.code) ? { retryable: false } : {}),
                 reason: 'curl-error',
@@ -425,7 +426,7 @@ async function fetchWebByCurl(url, opt = {}) {
 
     return {
         status: 'error',
-        url,
+        url: maskUrl(url),
         message: r.message,
         reason: r.reason,
         httpCode: r.httpCode,

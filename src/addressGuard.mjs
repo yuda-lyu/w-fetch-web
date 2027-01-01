@@ -1,6 +1,7 @@
 import net from 'net'
 import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import maskUrl from './maskUrl.mjs'
 import isInternalHost, { isInternalResolved } from './isInternalHost.mjs'
 import dropUrlAuth from './dropUrlAuth.mjs'
 import { getOptPInt, getOptP0Int } from './getOpt.mjs'
@@ -77,11 +78,11 @@ let OPTIONAL_LOOKUP_MS = 3000
  * import { internalMessage } from './src/addressGuard.mjs'
  *
  * console.log(internalMessage('target', 'http://127.0.0.1/a?token=abc'))
- * // => 'redirect target is an internal address: http://127.0.0.1/a?token=***'
+ * // => 'redirect target is an internal address: http://127.0.0.1/a'
  *
  */
 function internalMessage(kind, url) {
-    return MSG_INTERNAL[kind] + maskDiagText(url)
+    return MSG_INTERNAL[kind] + maskDiagText(maskUrl(url))
 }
 
 

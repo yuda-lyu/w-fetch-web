@@ -50,6 +50,8 @@
 | 起 Camofox server 之執行檔 | `src/runCamofoxAttempt.mjs` 之 `getNodePath` | R-CAMOFOX-START |
 | 呼叫端 opt 之讀取與轉傳複本 | `src/getOpt.mjs` | R-OPT-READ |
 | 例外值轉對外訊息（取訊息＋遮罩） | `src/errText.mjs` | R-DIAG-MASK |
+| 網址去除查詢參數、片段與帳密；文字內之網址及其查詢值之遮蔽 | `src/maskUrl.mjs`（`maskUrl`、`maskUrlsIn`、`maskUrlText`） | R-DIAG-MASK |
+| snapshot 引號內之跳脫還原 | `src/snapshotToHtml.mjs` 之 `unescapeQuoted`；`fetchWebByCamofox` 取標題時共用 | 對照 `playwright-core-camofox` 之 `yamlEscape` 系列；格隆匯之反轉義依 JSON 規則，不共用 |
 | 合成 HTML 之符號轉義 | `src/escHtml.mjs` | `snapshotToHtml`、`extractPageContent`、`fetchMsn` 共用；`useNamedReferences` 只為使合成 HTML 之位元組與先前相同；原載「使 `estimateVisibleText` 以一字計撇號」已不成立（2026-12-24 起可見字數於還原實體後計算，具名與數字寫法結果相同） |
 | Camofox 行程樹終止與就緒等待 | `src/runCamofoxAttempt.mjs`（wsemi `execProcessKillPid`、`execProcessList`、`waitFun` `timeoutMs`） | 不自寫 `taskkill`／行程群組訊號／行程查詢／輪詢迴圈 |
 | Camofox 階單次嘗試之總時限 | `src/runCamofoxAttempt.mjs` 之 `_getTotalMs` | R-CAMOFOX-WHOLE 之 4。各請求只取剩餘時間，不另訂總額 |

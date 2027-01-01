@@ -58,6 +58,37 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
         })
     })
 
+    //名稱含": "者整鍵以單引號包住, 名稱本身為JSON字串
+    it('標題含引號者: 取全文並還原跳脫, <title>與內文標題相同', async function() {
+        this.timeout(120000)
+        let snapshot = [
+            '- heading "站名" [level=2]',
+            '- \'heading "他說: \\"好\\"" [level=1]\':',
+            '- paragraph: "第一段: \\"引述\\""',
+        ].join('\n').padEnd(1200, '。')
+        await withCamofoxFake({ snapshots: [{ totalChars: 1200, snapshot }] }, async (fake) => {
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            let title = '他說: &quot;好&quot;'
+            let r = [t.status, includes(t.html, `<title>${title}</title>`), t.html.split(`<h1>${title}</h1>`).length - 1]
+            let rr = ['success', true, 2]
+            assert.strict.deepEqual(r, rr, t.html)
+        })
+    })
+
+    it('沒有第1層標題者: <title>為空, 內文不另加標題', async function() {
+        this.timeout(120000)
+        let snapshot = [
+            '- heading "站名" [level=2]',
+            '- paragraph: 第一段',
+        ].join('\n').padEnd(1200, '。')
+        await withCamofoxFake({ snapshots: [{ totalChars: 1200, snapshot }] }, async (fake) => {
+            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            let r = [t.status, includes(t.html, '<title></title>'), /<h1>[^<]/.test(t.html), includes(t.html, '<h2>站名</h2>')]
+            let rr = ['success', true, false, true]
+            assert.strict.deepEqual(r, rr, t.html)
+        })
+    })
+
     it('依序呼叫就緒探測、建立tab、取snapshot、關閉tab', async function() {
         this.timeout(120000)
         await withCamofoxFake({ snapshots: [snapOk] }, async (fake) => {
@@ -128,11 +159,27 @@ describe('fetchWebByCamofox完整流程(假server)', function() {
     it('建立tab失敗時回camofox-error並帶站方訊息', async function() {
         this.timeout(120000)
         await withCamofoxFake({ failCreate: true }, async (fake) => {
-            let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
-            let r = [t.status, t.reason, includes(t.message, 'browser launch failed')]
-            let rr = ['error', 'camofox-error', true]
+            let t = await fetchWebByCamofox(URL_T + '?id=user-7#c', { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+            let r = [t.status, t.reason, includes(t.message, 'browser launch failed'), t.url]
+            let rr = ['error', 'camofox-error', true, URL_T]
             assert.strict.deepEqual(r, rr)
         })
+    })
+
+    it('建立tab失敗而站方未給error者: 依序取message、no tabId', async function() {
+        this.timeout(120000)
+        let r = []
+        for (let failCreateBody of [{ error: '', message: 'pool is full' }, {}]) {
+            await withCamofoxFake({ failCreate: true, failCreateBody }, async (fake) => {
+                let t = await fetchWebByCamofox(URL_T, { _lookup, port: fake.port, maxRetries: 0, serverStartTimeoutMs: 10000 })
+                r.push([t.status, t.reason, t.message])
+            })
+        }
+        let rr = [
+            ['error', 'camofox-error', 'tab creation failed: pool is full'],
+            ['error', 'camofox-error', 'tab creation failed: no tabId'],
+        ]
+        assert.strict.deepEqual(r, rr)
     })
 
     it('依maxRetries重試整體流程', async function() {
