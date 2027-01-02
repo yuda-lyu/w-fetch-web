@@ -1,4 +1,5 @@
 import htmlDecode from 'wsemi/src/htmlDecode.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { readTag } from './scanTags.mjs'
 
 
@@ -60,7 +61,7 @@ function _dropTags(html) {
  *
  */
 function htmlToText(html) {
-    return htmlDecode(_dropTags(html)).replace(/\s+/g, ' ').trim()
+    return strOneline(htmlDecode(_dropTags(html)))
 }
 
 

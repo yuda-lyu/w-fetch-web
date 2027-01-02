@@ -61,6 +61,7 @@ async function _runOnce(url, opt, cfg, o) {
     }
 
     let browser = null
+    let pid = null
     let page = null
     try {
 
@@ -82,6 +83,9 @@ async function _runOnce(url, opt, cfg, o) {
             let launchCode = _launchCodeOf(err)
             return { ok: false, retryable: !isFatalLaunchCode(launchCode), message: errText(err, url), launchCode }
         }
+
+        //主行程識別碼須於啟動後隨即取得: 供結束時之關閉使用, 瀏覽器卡住後即取不到
+        pid = await wpw.getBrowserPid(browser)
 
         //套用呼叫端指定之HTTP請求身分
         //未指定者不帶入, 交由瀏覽器用自己的真實身分——硬套寫死的UA會與其餘指紋不一致,
@@ -144,9 +148,13 @@ async function _runOnce(url, opt, cfg, o) {
         return await _judgeAfterError(guard, page) || { ok: false, message: errText(err, url) }
     }
     finally {
-        if (browser) {
-            await browser.close().catch(() => {})
-        }
+
+        //關閉之成敗不改變抓取結果
+        //原本: await browser.close(), 沒有時限
+        //為何不足: 瀏覽器卡住而不回應時, 已取得之內容無法交回, 呼叫端永遠等不到結果
+        //現在: 10秒內關不掉者結束其行程; 不拋錯
+        //安裝方須配合: 無
+        await wpw.closeBrowser(browser, { pid })
     }
 }
 

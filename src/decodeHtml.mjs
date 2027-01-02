@@ -25,6 +25,10 @@ let RE_META = /<meta(?=[\s/])[^<>]*/gi
 //標籤內之屬性; 只由屬性名之開頭比對, 理由同上
 let RE_ATTR = /(?<=[\s"'/])([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/g
 
+//XML文件之起首; 沒有內容型別標頭時據此認定, 其內文之<meta>字樣為資料而不是宣告
+//以<?xml起首而根元素為html者(XHTML)亦同: 沒有標頭者瀏覽器以XML解析, 不看<meta>
+let RE_XML_START = /^<(?:\?xml|(?:rss|feed)(?=[\s/>]))/i
+
 //XML宣告之encoding
 let RE_XML_DECL = /^<\?xml\s[^<>]*?\bencoding\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/i
 
@@ -100,7 +104,7 @@ function _fromMeta(head) {
  *
  * 依序以檔首之BOM、回應標頭之charset、XML宣告（只限以<?xml起首者）、<meta>宣告決定編碼；
  * 皆無或名稱皆不可用者為UTF-8。標示為UTF-16而內容以單位元組之'<'起首者不採用該標示。
- * <meta>只在標頭未給內容型別或其為HTML，且內容不以大括號或中括號起首（JSON）時才看，範圍為前64KB。
+ * <meta>只在標頭之內容型別為HTML，或沒有內容型別而內容不以<?xml、<rss、<feed起首（XML）時才看，範圍為前64KB；以大括號或中括號起首（JSON）者一律不看。
  * 不符所採編碼之位元組解為U+FFFD，不拋錯
  *
  * @param {Uint8Array} buf 輸入回應內容之位元組，可為Buffer
@@ -125,8 +129,8 @@ function decodeHtml(buf, contentType = '') {
     //宣告皆以ASCII書寫, 以單位元組編碼讀前段即可辨認; 檔首之BOM與空白不計
     let head = Buffer.from(buf.buffer, buf.byteOffset, Math.min(buf.length, HEAD_BYTES)).toString('latin1').replace(/^(?:\xef\xbb\xbf)?\s*/, '')
 
-    //<meta>只對HTML有意義: JSON之字串可含整份HTML, 其內之宣告不是這份回應的
-    let isHtml = (type === '' || /html/i.test(type)) && !/^[{[]/.test(head)
+    //<meta>只對HTML有意義: JSON之字串與訂閱源之內文可含整份HTML, 其內之宣告不是這份回應的
+    let isHtml = (type === '' ? !RE_XML_START.test(head) : /html/i.test(type)) && !/^[{[]/.test(head)
 
     let sources = [
         () => _fromBom(buf),

@@ -7,9 +7,9 @@
 
 | 項目 | 現況 |
 |---|---|
-| `package.json` 版本 | 1.0.108（2027-01-01 核實）；本檔標「晚於 x.y.z」者為該版之後之改動 |
-| `wsemi` | `^1.9.135`（已安裝 1.9.135）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
-| 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.21`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八） |
+| `package.json` 版本 | 1.0.109（2027-01-02 核實）；本檔標「晚於 x.y.z」者為該版之後之改動 |
+| `wsemi` | `^1.9.138`（已安裝 1.9.138）；`dayjs` 由 wsemi 提供，本套件不宣告、`src`／`test`／`toolg` 不直接匯入 |
+| 瀏覽器啟動 | 一律經 `w-playwright`（`^1.0.23`，`playwright-core` 版本由其決定；帳本 R-PW-ONLY、R-PW-WIRING；經驗八）；關閉以 `wpw.closeBrowser`，10 秒內關不掉者結束其行程（晚於 1.0.109；R-PW-CLOSE） |
 | Camofox 階之驅動（晚於 1.0.103） | 自帶別名依賴 `playwright-core-camofox`（`npm:playwright-core@1.63.0`，精確版本），與 `w-playwright` 之版本無關（帳本 R-CAMOFOX-DRIVER） |
 | `jsdom` | `^31.3.0`（已安裝 31.3.0；30→31 之逐項差異與判讀見帳本四）。傳遞相依 `parse5` 8.1.1 |
 | `@mozilla/readability` | 0.6.0 |
@@ -30,7 +30,7 @@
 
 | 項目 | 現況 |
 |---|---|
-| opt 讀取 | 一律經 `src/getOpt.mjs`（wsemi `getOptReader`；一般物件、自有屬性、讀取拋錯視為未給；埠號 1～65535）；轉傳用 `copyOpt`（帳本 R-OPT-READ） |
+| opt 讀取 | 一律經 `src/getOpt.mjs`（wsemi `getOptReader`；一般物件、自有屬性、讀取拋錯視為未給；埠號 1～65535）；轉傳用 `copyOpt`，只帶可列舉之字串鍵，讀取拋錯之鍵照帶為存取器（晚於 1.0.109；帳本 R-OPT-READ） |
 | 入口「不 reject」 | 網址非字串以 `cstr`；`method` 只認自有鍵；判識器 `message` 拋錯保留命中判定；Camofox `spawn` 失敗回 `camofox-error` |
 | 診斷與對外訊息 | 失敗結果之 `url`、`message` 內之網址只留協定、主機、埠與路徑，查詢值與密碼（只有帳號者為其帳號）遮蔽（晚於 1.0.108；`src/maskUrl.mjs`、`src/errText.mjs`；帳本 R-DIAG-MASK）；`useShowLog:false` 及於重試、snapshot、點擊訊息 |
 | Camofox | 清理經 `execProcessKillPid`（Windows 隱藏視窗；遺留之瀏覽器行程另以 `execProcessList` 查得後終止）；就緒等待 `waitFun` `timeoutMs`；session 鍵 `genID` |
@@ -100,7 +100,7 @@
 | `198.18.0.0/15` | 由 DNS 查得者不算內網（透明代理之 fake-ip）；網址直接寫者仍算 |
 | `finalUrl` | 一律不含帳密（`src/dropUrlAuth.mjs`）；curl 階無轉址者為輸入原樣 |
 | 已知限制 | 瀏覽器各階不檢查途中轉址與子資源；經代理而本機查不到名稱者、起點查詢逾時者只判字面；DNS 混有內網與公開位址者，curl 階於無轉址時通過、有轉址時擋下，瀏覽器各階一律擋下；大量並行時之名稱查詢受 `UV_THREADPOOL_SIZE` 限制（帳本三） |
-| 標題與文字 | 標題只經 `getHtmlTitleText`、剝站名只經 `extractHtmlTitle`、片段轉純文字只經 `htmlToText`、去除註解與 script、style 只經 `dropNonText`；可見字數不計格式字元；對整份內容之比對皆為線性，逐站量測於 `unit-linearScan` |
+| 標題與文字 | 標題只經 `getHtmlTitleText`（取到 `</title` 為止，其間之 `<` 照留；沒有結束標籤者取到第一個 `<` 之前；晚於 1.0.109）、剝站名只經 `extractHtmlTitle`、片段轉純文字只經 `htmlToText`、去除註解與 script、style 只經 `dropNonText`；可見字數不計格式字元；對整份內容之比對皆為線性，逐站量測於 `unit-linearScan` |
 | meta refresh | 不在 `<noscript>` 內且延遲不超過 10 秒者判為 `redirect`；其餘只在幾乎無正文時判；註解內者不計。內建判識器 19 條 |
 | 失敗歸因與選項 | `launchCode`（本機起不了瀏覽器或 server；Camofox server 起得來而其瀏覽器起不來者無此欄，`message` 以 `tab creation failed` 起首，但該字樣亦可能為目標網站或網路之問題，須看其後之文字，判讀表見 README〈launchCode〉）；curl 階收過狀態碼之失敗結果一律帶 `httpCode`；確定性之啟動拒絕只嘗試 1 次（`isFatalLaunchCode`）；`opt.headers`（只及於 curl 階，只送往與起點同來源之各跳） |
 | 測試守門 | `test/tools/noDns.mjs`：測試不得查真實 DNS、不得連往本機以外；接線盤點於 `unit-dnsGuard` |
@@ -111,7 +111,7 @@
 
 | 項目 | 現況 |
 |---|---|
-| curl 階之編碼 | 取位元組後由 `src/decodeHtml.mjs` 決定：依序為 BOM、回應標頭、XML 宣告（只限以 `<?xml` 起首者）、`<meta>`。名稱不可用者續看下一來源，皆無者 UTF-8。不猜測編碼；解碼後仍有大量 U+FFFD 者照樣回傳（帳本三） |
+| curl 階之編碼 | 取位元組後由 `src/decodeHtml.mjs` 決定：依序為 BOM、回應標頭、XML 宣告（只限以 `<?xml` 起首者）、`<meta>`（只限 HTML；沒有內容型別標頭而以 `<?xml`、`<rss`、`<feed` 起首者不看，晚於 1.0.109）。名稱不可用者續看下一來源，皆無者 UTF-8。不猜測編碼；解碼後仍有大量 U+FFFD 者照樣回傳（帳本三） |
 | 站台規則之比對 | adapter、`route`、內建站台判定一律以 `src/ruleUrl.mjs` 之正規化網址比對（前後空白、主機大小寫、`https:x`）；正規式規則另以原字串再試一次，任一命中即算。跳轉網址之目標只解一次，確為雙重編碼者才解第二次 |
 | 推導之網址 | 由套件自行組出之網址（含 MSN 內容 API、跳轉目標）皆標為推導，走同一位址檢查，不得指向內部網路 |
 | 瀏覽器階之文字 | `src/getDeepText.mjs` 走訪 `childNodes`，區塊邊界留分隔、插槽內容只取一次；略過 `script`、`style`、`noscript` 與非 HTML 元素（`svg`、`math`），不顯示之元素照取 |
@@ -136,6 +136,10 @@
 
 ## 最近一次驗證
 
+- 2027-01-02（同上一輪，另加瀏覽器關閉之時限，R-PW-CLOSE）：全套（`npm test`）**1416 passing／5 pending／0 failing**；新增 5 案中，關閉不返回與先取識別碼兩類對改前之檔轉紅。
+- 2027-01-02（fw2151，晚於 1.0.109，標題之結尾、沒有內容型別標頭之 XML 之編碼、轉傳之 `opt`、單行化改用共用函數；node v26.15.1、`wsemi` 1.9.138）：全套（`npm test`，經測試鎖）**1411 passing／5 pending／0 failing**，pending 名單同前一次。
+  同一批輸入以改前、改後之 `src` 對拍：標題 30,015 筆中不同者皆為「標題內含 `<` 而有結束標籤」，編碼 49,980 筆中不同者皆為「沒有標頭之 XML 而內文有 `<meta>`」，取文、可見字數與彭博解析 108,032 筆全同；標題另與 DOM 比對 2,000 筆全同。改動行之機械變異 75 個，補案後全殺。
+  未驗：真 Camofox 與安裝版 Chrome（本輪不啟動）。
 - 2027-01-01（fw2095，晚於 1.0.108，失敗結果之網址遮蔽、snapshot 之跳脫還原、屬性值含 `>` 之標籤；node v26、`wsemi` 1.9.135）：全套（以 `--parallel` 跑 `test/*.test.mjs`，經測試鎖）**1400 passing／5 pending／0 failing**，pending 名單同前一次。
   同一批輸入以改前、改後之 `src` 對拍：不含上列情形之頁面、標籤與快照逐值相同；抓取結果 45 筆中 9 筆只差遮蔽。 mutcheck 改動行之變異除 9 個為無窮迴圈而逾時、12 個等價外,存活者補案後全殺;未完成者為 `src/fetchWebByCamofox.mjs` 與 `src/runCamofoxAttempt.mjs` 一組:30 個中跑 8 個,`src/fetchWebByCamofox.mjs:179` 之後備值存活 2 個待處置,其餘 22 個未跑.
   未驗：真 Camofox 與安裝版 Chrome（本輪不啟動）。

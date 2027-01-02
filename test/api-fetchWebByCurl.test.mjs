@@ -59,6 +59,7 @@ describe('fetchWebByCurl', function() {
             ['text/html;charset=big5', '<meta charset="gbk">', big5],
             [null, '<meta http-equiv="Content-Type" content="text/html; charset=gb18030">', gbk],
             ['application/rss+xml', '<?xml version="1.0" encoding="gbk"?>', gbk],
+            [null, '<?xml version="1.0"?><rss><![CDATA[<meta charset="big5">]]>', utf8],
             ['text/html', '\u00ef\u00bb\u00bf', utf8],
             ['text/html', '', utf8],
         ]

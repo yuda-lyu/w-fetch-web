@@ -1492,14 +1492,17 @@ console.log(checkHttpStatus(503).retryable)
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>取得轉傳用之設定物件複本並覆寫指定鍵</p>
-<p>取代直接展開{...opt}: 展開會執行取值器, 任一拋錯即使公開函數reject。讀取口徑同其餘取值函數：
-非一般物件視為未給(只含extra)；取全部自有屬性(含不可列舉者與符號鍵)，讀取拋錯之鍵只略過該鍵</p></li></ul></dd>
+<p>取代直接展開{...opt}: 展開會執行取值器, 任一拋錯即使公開函數reject。以wsemi之rd.pick取得：
+非一般物件視為未給(只含extra)；只取可列舉之自有字串鍵；讀取拋錯之鍵照帶為會拋錯之存取器，下層以本模組讀取者視為未給，其餘鍵不受影響</p>
+<p>原本: 另帶符號鍵與不可列舉鍵，讀取拋錯之鍵略過
+為何不足: 與其他自有套件之轉傳口徑不一；略過拋錯之鍵，下層即無從分辨「未給」與「給了而讀不到」
+安裝方須配合: 要經轉址後仍傳到adapter或抓取函數之選項，以可列舉之字串鍵給；自行展開所收之opt者，不給讀取即拋錯之鍵</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getOpt.mjs.html">getOpt.mjs</a>, <a href="getOpt.mjs.html#line244">line 244</a>
+        <a href="getOpt.mjs.html">getOpt.mjs</a>, <a href="getOpt.mjs.html#line248">line 248</a>
     </li></ul></dd>
     
 
@@ -1548,8 +1551,8 @@ console.log(checkHttpStatus(503).retryable)
     
     <pre class="prettyprint"><code>import { copyOpt } from './src/getOpt.mjs'
 
-console.log(copyOpt({ a: 1, get b() { throw new Error('x') } }, { _depth: 1 }))
-// => { a: 1, _depth: 1 }</code></pre>
+console.log(copyOpt({ a: 1, timeoutMs: 3000 }, { _depth: 1 }))
+// => { a: 1, timeoutMs: 3000, _depth: 1 }</code></pre>
 
 
 
@@ -2154,14 +2157,14 @@ await test()
     <dd class="tag-description"><ul class="dummy"><li><p>將網頁或XML之回應位元組解碼為字串</p>
 <p>依序以檔首之BOM、回應標頭之charset、XML宣告（只限以&lt;?xml起首者）、<meta>宣告決定編碼；
 皆無或名稱皆不可用者為UTF-8。標示為UTF-16而內容以單位元組之'&lt;'起首者不採用該標示。
-<meta>只在標頭未給內容型別或其為HTML，且內容不以大括號或中括號起首（JSON）時才看，範圍為前64KB。
+<meta>只在標頭之內容型別為HTML，或沒有內容型別而內容不以&lt;?xml、&lt;rss、&lt;feed起首（XML）時才看，範圍為前64KB；以大括號或中括號起首（JSON）者一律不看。
 不符所採編碼之位元組解為U+FFFD，不拋錯</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="decodeHtml.mjs.html">decodeHtml.mjs</a>, <a href="decodeHtml.mjs.html#line121">line 121</a>
+        <a href="decodeHtml.mjs.html">decodeHtml.mjs</a>, <a href="decodeHtml.mjs.html#line125">line 125</a>
     </li></ul></dd>
     
 
@@ -3352,7 +3355,7 @@ console.log(estimateNesting('&lt;body>&lt;div>&lt;p>a&lt;p>b&lt;br>&lt;/div>&lt;
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="estimateVisibleText.mjs.html">estimateVisibleText.mjs</a>, <a href="estimateVisibleText.mjs.html#line70">line 70</a>
+        <a href="estimateVisibleText.mjs.html">estimateVisibleText.mjs</a>, <a href="estimateVisibleText.mjs.html#line71">line 71</a>
     </li></ul></dd>
     
 
@@ -9557,16 +9560,17 @@ let text = await page.evaluate(getDeepText)</code></pre>
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>取出網頁HTML之標題文字</p>
 <p>本套件「自原始HTML讀標題」之唯一實作（判識與站台解析器共用）：取註解、script、style、svg以外之第一個<title>，標籤可帶屬性，
-實體還原為原字元，連續空白（含換行與不換行空白）收成一格並去頭尾；svg以外找不到者才取svg內者</p>
-<p>原本: 判識與標題擷取各自以/<title>…/比對，帶屬性之標題取不到、實體不還原
-為何不足: 帶屬性或以實體書寫標題之攔阻頁被判為通過；解析所得標題含未還原之實體
-安裝方須配合: 以標題字串當鍵或比對者，實體處現為原字元</p></li></ul></dd>
+實體還原為原字元，連續空白（含換行與不換行空白）收成一格並去頭尾；svg以外找不到者才取svg內者。
+標題之內容為純文字：其內之'&lt;'與標籤皆為標題文字，讀到結束標籤為止；沒有結束標籤者只讀到第一個'&lt;'。處理時間與輸入長度成正比</p>
+<p>原本: 讀到標題內之第一個'&lt;'為止
+為何不足: 標題含'&lt;'者（如「a &lt; b」、「<b>標籤之用法」）自該處起被截去
+安裝方須配合: 以標題字串當鍵或比對者，標題含'&lt;'者現為完整標題</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getHtmlTitleText.mjs.html">getHtmlTitleText.mjs</a>, <a href="getHtmlTitleText.mjs.html#line31">line 31</a>
+        <a href="getHtmlTitleText.mjs.html">getHtmlTitleText.mjs</a>, <a href="getHtmlTitleText.mjs.html#line52">line 52</a>
     </li></ul></dd>
     
 
@@ -9616,7 +9620,10 @@ let text = await page.evaluate(getDeepText)</code></pre>
     <pre class="prettyprint"><code>import getHtmlTitleText from './src/getHtmlTitleText.mjs'
 
 console.log(getHtmlTitleText('&lt;title data-rh="true">A&amp;amp;B\n Corp&lt;/title>'))
-// => 'A&amp;B Corp'</code></pre>
+// => 'A&amp;B Corp'
+
+console.log(getHtmlTitleText('&lt;title>if a &lt; b, use &lt;b>&lt;/title>'))
+// => 'if a &lt; b, use &lt;b>'</code></pre>
 
 
 
@@ -12637,7 +12644,7 @@ console.log(getUrlErrorResult('abc', 'curl', 'now'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="htmlToText.mjs.html">htmlToText.mjs</a>, <a href="htmlToText.mjs.html#line62">line 62</a>
+        <a href="htmlToText.mjs.html">htmlToText.mjs</a>, <a href="htmlToText.mjs.html#line63">line 63</a>
     </li></ul></dd>
     
 
@@ -17182,7 +17189,7 @@ console.log(normalizeParsed({ success: 'true', content: 'x' }, 'adapter a '))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseBloomberg.mjs.html">parseBloomberg.mjs</a>, <a href="parseBloomberg.mjs.html#line32">line 32</a>
+        <a href="parseBloomberg.mjs.html">parseBloomberg.mjs</a>, <a href="parseBloomberg.mjs.html#line33">line 33</a>
     </li></ul></dd>
     
 
@@ -21679,7 +21686,7 @@ console.log(ruleUrl('https:u:pw@example.com./'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="runPlaywright.mjs.html">runPlaywright.mjs</a>, <a href="runPlaywright.mjs.html#line173">line 173</a>
+        <a href="runPlaywright.mjs.html">runPlaywright.mjs</a>, <a href="runPlaywright.mjs.html#line181">line 181</a>
     </li></ul></dd>
     
 
@@ -23296,7 +23303,7 @@ await test()
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 10:00:55 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 20:05:02 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

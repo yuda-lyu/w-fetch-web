@@ -5,6 +5,7 @@
 **R-OPT-READ（呼叫端 opt 一律經 `src/getOpt.mjs`；2026-12-05）**
 
 - 讀鍵用 `getOptBool／PInt／P0Int／Port／Str／Arr／Obj／Fun`（內部為 wsemi `getOptReader`：一般物件、自有屬性、讀取拋錯視為未給、`debug` 警告）；轉傳複本用 `copyOpt`，**不得** `opt.x`、`opt?.x`、`{ ...opt }`。埠號用 `getOptPort`（1～65535），其餘整數類上限為計時器上限。
+- `copyOpt` 以 wsemi 之 `rd.pick` 取快照（2027-01-02）：只帶可列舉之自有字串鍵；讀取拋錯之鍵照帶為會拋錯之存取器（下層以本模組讀取者視為未給），其餘鍵不受影響。鍵自行逐一列舉而不用 `rd.rest`：後者以 `Object.keys` 列舉，代理物件任一鍵之屬性描述讀取拋錯時得不到任何鍵，`allowHeaded: false` 等有效之選項會於轉址後失去。wsemi 改為逐鍵處置後即可改用 `rd.rest` 並刪去 `_enumKeys`。複本含存取器者不可再以展開合併，須用 `Object.assign` 且先去除要覆寫之鍵。
 - 盤點：`rg -n "opt\??\.[A-Za-z_]+|\.\.\.opt\b" src` 扣除註解／JSDoc／訊息字串只餘 1 行（`runCamofoxAttempt` 之 `_fetchTimeout` 內部 fetch 設定，非呼叫端 opt）。
 - 值須另行檢核者（目前只有 `opt.headers`）用 `getOptChecked(opt, 鍵, 預設值, 檢核函數, 說明)`：不符即整個選項視為未給，`debug` 警告只印固定詞彙，不含使用端所給之鍵名與值。
 - 不在範圍：使用端掛點物件（adapter、判識器）之屬性讀取——見 R-HOOK-READ。

@@ -189,10 +189,10 @@ let capture = async (fn) => {
 }
 
 
-//以假瀏覽器執行fn: mkPage回傳假page物件
-let withFakeBrowser = async (mkPage, fn) => {
+//以假瀏覽器執行fn: mkPage回傳假page物件, parts為覆寫假瀏覽器之成員
+let withFakeBrowser = async (mkPage, fn, parts = {}) => {
     let restore = wpw.setBrowserTypeForTest({
-        launch: async () => ({ newPage: async () => mkPage(), close: async () => {} }),
+        launch: async () => ({ newPage: async () => mkPage(), close: async () => {}, ...parts }),
     })
     try {
         return await fn()
@@ -304,6 +304,72 @@ describe('假瀏覽器之抓取流程: 遮罩與過程訊息', function() {
         let redirect = 'goto,waitForURL,waitForLoadState,wait,content'
         let rr = [3000, 5000].flatMap((def) => [plain, redirect].flatMap((steps) => [700, def, 0].map((ms) => ['success', ms, steps])))
         assert.strict.deepEqual(r, rr)
+    })
+
+    //README〈Breaking changes〉晚於1.0.109: 瀏覽器關不掉時仍交回結果; 帳本R-PW-CLOSE
+    for (let [label, fetcher] of [['無頭', fetchWebByPlaywrightHeadless], ['有頭', fetchWebByPlaywrightHead]]) {
+        for (let [how, close] of [
+            ['失敗', async () => {
+                throw new Error('close failed')
+            }],
+            ['不返回', () => new Promise(() => {})],
+        ]) {
+            it(`${label}階: 瀏覽器關閉${how}時照常交回結果, 抓取失敗者為原本之失敗`, async function() {
+                let n = 0
+                let parts = {
+                    close: () => {
+                        n += 1
+                        return close()
+                    },
+                }
+                let opt = { maxRetries: 0, useShowLog: false, postNavigationWaitMs: 0 }
+
+                //關閉之時限(10秒)縮短, 其餘計時器照舊
+                let kept = globalThis.setTimeout
+                globalThis.setTimeout = (fn, ms, ...a) => kept(fn, ms === 10000 ? 30 : ms, ...a)
+                try {
+                    let a = await withFakeBrowser(pageChallenge('', { moves: [], waits: [] }), () => fetcher('http://127.0.0.1:1/x', opt), parts)
+                    let b = await withFakeBrowser(pageGotoThrows('boom'), () => fetcher('http://127.0.0.1:1/x', opt), parts)
+                    let r = [a.status, a.html === htmlFakePage, b.status, b.reason, b.message, n]
+                    let rr = ['success', true, 'error', 'playwright-error', 'boom', 2]
+                    assert.strict.deepEqual(r, rr)
+                }
+                finally {
+                    globalThis.setTimeout = kept
+                }
+            })
+        }
+    }
+
+    it('關不掉之瀏覽器以啟動後隨即取得之識別碼結束: 先取識別碼再開頁, 並交給關閉函數', async function() {
+        let steps = []
+        let given = []
+        let orig = wpw.closeBrowser
+        wpw.closeBrowser = async (browser, opt) => {
+            steps.push('close')
+            given.push(opt)
+            return 'closed'
+        }
+        try {
+            let parts = {
+                newBrowserCDPSession: async () => ({
+                    send: async (method) => {
+                        steps.push(method)
+                        return { processInfo: [{ type: 'GPU', id: 11 }, { type: 'browser', id: 4321 }] }
+                    },
+                    detach: async () => {},
+                }),
+            }
+            let mkPage = () => {
+                steps.push('newPage')
+                return pageGotoThrows('boom')()
+            }
+            await withFakeBrowser(mkPage, () => fetchWebByPlaywrightHeadless('http://127.0.0.1:1/x', { maxRetries: 0, useShowLog: false }), parts)
+        }
+        finally {
+            wpw.closeBrowser = orig
+        }
+        assert.strict.deepEqual([steps, given], [['SystemInfo.getProcessInfo', 'newPage', 'close'], [{ pid: 4321 }]])
     })
 
     it('重試之等待依opt.baseDelayMs與opt.maxDelayMs', async function() {

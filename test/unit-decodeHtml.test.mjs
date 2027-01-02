@@ -130,6 +130,57 @@ describe('decodeHtml', function() {
         assert.deepEqual(r, rr)
     })
 
+    describe('沒有內容型別標頭之XML: 內文之<meta>字樣為資料', function() {
+
+        let item = (meta) => `<item><description><![CDATA[${meta}]]></description></item><p>`
+
+        //[編碼, 位元組, 起首, 內文所含之<meta>]
+        let FEEDS = [
+            ['big5', 'a4a4a4e5', '<?xml version="1.0" encoding="big5"?><rss version="2.0">', '<meta charset="gbk">'],
+            ['gbk', 'd6d0cec4', '<?xml version="1.0" encoding="gbk"?><rss version="2.0">', '<meta charset="big5">'],
+            ['utf-8', 'e4b8ade69687', '<?xml version="1.0"?><rss version="2.0">', '<meta charset="big5">'],
+            ['utf-8', 'e4b8ade69687', '<?xml version="1.0" encoding="none"?><rss>', '<meta charset="gbk">'],
+            ['utf-8', 'e4b8ade69687', '<?xml-stylesheet href="a.css"?><rss>', '<meta charset="gbk">'],
+            ['utf-8', 'e4b8ade69687', '<rss version="2.0">', '<meta charset="gbk">'],
+            ['utf-8', 'e4b8ade69687', '<rss>', '<meta charset="big5">'],
+            ['utf-8', 'e4b8ade69687', '<feed\nxmlns="http://www.w3.org/2005/Atom">', '<meta http-equiv="Content-Type" content="text/html; charset=big5">'],
+            ['utf-8', 'e4b8ade69687', '<?xml version="1.0"?>\n<feed>', '<meta charset="shift_jis">'],
+        ]
+
+        it('Big5、GBK與UTF-8之訂閱源皆得原文, 前有空白或UTF-8之BOM者亦同', function() {
+            let r = FEEDS.flatMap(([name, hex, head, meta]) => [
+                decodeHtml(mk(head + item(meta), hex, '</p>')).slice(-9),
+                decodeHtml(mk(' \r\n\t' + head + item(meta), hex, '</p>'), '').slice(-9),
+                ...(name === 'utf-8' ? [decodeHtml(mk('', 'efbbbf', '\n' + head + item(meta), hex, '</p>')).slice(-9)] : []),
+            ])
+            let rr = Array(FEEDS.length * 2 + 7).fill('<p>中文</p>')
+            assert.deepEqual(r, rr)
+        })
+
+        //無頭Chromium對沒有內容型別標頭而以<?xml起首者以XML解析, 編碼為UTF-8, 不看<meta>
+        it('以<?xml起首而根元素為html者亦不看<meta>', function() {
+            let doctype = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "a.dtd">'
+            let head = '<?xml version="1.0"?>' + doctype + '<html xmlns="http://www.w3.org/1999/xhtml"><meta http-equiv="Content-Type" content="text/html; charset=big5"/><p>'
+            let r = [
+                decodeHtml(mk(head, 'e4b8ade69687', '</p>')).slice(-9),
+                decodeHtml(mk(head.replace('?>', ' encoding="big5"?>'), 'a4a4a4e5', '</p>')).slice(-9),
+            ]
+            let rr = ['<p>中文</p>', '<p>中文</p>']
+            assert.deepEqual(r, rr)
+        })
+
+        it('其餘內容與標頭為HTML者照看<meta>', function() {
+            let meta = '<meta charset="big5"><p>'
+            let r = [
+                ...['', '<html>', '<!doctype html><html>', '<feed-reader>', '<rss-list>', '<p>a <rss></p>', '<xml>'].map((v) => decodeHtml(mk(v + meta, 'a4a4a4e5', '</p>'))),
+                ...['<?xml version="1.0"?><html>', '<rss>', '<feed>'].map((v) => decodeHtml(mk(v + meta, 'a4a4a4e5', '</p>'), 'text/html')),
+            ].map((v) => v.slice(-9))
+            let rr = Array(10).fill('<p>中文</p>')
+            assert.deepEqual(r, rr)
+        })
+
+    })
+
     it('標示為UTF-16而內容以單位元組之<起首者不採用該標示', function() {
         let xml = '<?xml version="1.0" encoding="utf-16"?><a>'
         let r = [

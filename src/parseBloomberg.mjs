@@ -1,6 +1,7 @@
 import isobj from 'wsemi/src/isobj.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import j2o from 'wsemi/src/j2o.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { meetsMinContent } from './adapterContract.mjs'
 import extractHtmlTitle from './extractHtmlTitle.mjs'
 
@@ -68,7 +69,7 @@ function parseBloomberg(html, url) {
         if (SKIP.has(block?.type)) {
             continue
         }
-        let t = nodeText(block).replace(/\s+/g, ' ').trim()
+        let t = strOneline(nodeText(block))
         if (t.length > 0) {
             paragraphs.push(t)
         }

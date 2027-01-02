@@ -36,7 +36,7 @@ let HTML_PIECES = ['<script>', '<style>', '<', '<1', '</', '<body>', '<!--', '<!
 let SITES = [
     ['estimateVisibleText', estimateVisibleText, HTML_PIECES],
     ['inspectHtml', inspectHtml, HTML_PIECES],
-    ['extractHtmlTitle', (html) => extractHtmlTitle(html, ['Bloomberg']), [...HTML_PIECES, '<title>-', '<title> - ']],
+    ['extractHtmlTitle', (html) => extractHtmlTitle(html, ['Bloomberg']), [...HTML_PIECES, '<title>-', '<title> - ', '</title', '<title></titl', '<title><svg>', '<svg></svg><title>']],
     ['estimateNesting', (html) => estimateNesting(html, Infinity), [...HTML_PIECES, '<b><p>', '<i><td>', '<table><tr><td>', '</div>', '<svg>']],
     ['parseBloomberg', (html) => bloomberg(html, URL_ANY), [...HTML_PIECES, '<script id="__NEXT_DATA__" ', '<script id="__NEXT_DATA__">']],
     ['parseGelonghui', (html) => gelonghui(html, URL_ANY), [...HTML_PIECES, 'articleDetail:{', 'articleDetail:{content:"', 'content:"', '\\']],
@@ -93,6 +93,21 @@ describe('掃描時間與輸入長度成正比', function() {
             let ms = timed(() => inspectHtml(html))
             if (ms > LIMIT_MS) {
                 slow.push([v.replace(/( |\\)+/g, '$1'), Math.round(ms)])
+            }
+        }
+        assert.strict.deepEqual(slow, [])
+    })
+
+    it('標題文字極長而含大量<、標籤與svg者亦同, 且全部取得', function() {
+        let slow = []
+        for (let v of ['<', '<b>', '</b>', '</titl', '<svg>', '<title>', '<svg></svg>']) {
+            let text = v.repeat(N)
+            let t = ''
+            let ms = timed(() => {
+                t = extractHtmlTitle('<title>' + text + '</title>')
+            })
+            if (ms > LIMIT_MS || t !== text) {
+                slow.push([v, Math.round(ms), t.length])
             }
         }
         assert.strict.deepEqual(slow, [])

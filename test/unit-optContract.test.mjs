@@ -122,15 +122,15 @@ describe('讀取拋錯之opt不使公開函數reject', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('轉址參數提取後以複本重走流程(_depth), 讀取拋錯之鍵不帶入, 其餘鍵與符號鍵照舊轉傳', async function() {
+    it('轉址參數提取後以複本重走流程(_depth), 讀取拋錯之鍵於下層視為未給, 其餘字串鍵照傳而符號鍵不傳', async function() {
         let seen = []
         let sym = Symbol('k')
         let fs = { curl: mkFake('curl', seen), playwrightHeadless: mkFake('playwright-headless', seen), playwrightHead: mkFake('playwright-headed', seen), camofox: mkFake('camofox', seen) }
         let opt = withThrowing({ useShowLog: false, _fetchers: fs, myKey: 'mine', [sym]: 'sv' }, 'userAgent')
         let t = await fetchWeb('https://www.linkedin.com/redir/redirect?url=' + encodeURIComponent(URL_T), opt)
         let o = seen[0]?.opt || {}
-        let r = [t.status, seen[0]?.url, o.myKey, o[sym], o._depth, Object.keys(o).includes('userAgent')]
-        let rr = ['success', URL_T, 'mine', 'sv', 1, false]
+        let r = [t.status, seen[0]?.url, o.myKey, o[sym], o._depth, getOpt.getOptStr(o, 'userAgent', 'def')]
+        let rr = ['success', URL_T, 'mine', undefined, 1, 'def']
         assert.strict.deepEqual(r, rr)
     })
 
@@ -246,7 +246,42 @@ describe('opt.method之非支援值', function() {
 
 describe('轉傳用之opt複本', function() {
 
-    it('單一鍵之描述子讀取拋錯只略過該鍵, 其餘照帶', function() {
+    it('單一鍵之讀取拋錯不影響其餘鍵, 該鍵於下層視為未給', function() {
+        let opt = withThrowing({ timeoutMs: 1, useShowLog: false }, 'maxRetries')
+        let t = getOpt.copyOpt(opt, { _depth: 1 })
+        let r = [getOpt.getOptPInt(t, 'timeoutMs', 9), getOpt.getOptBool(t, 'useShowLog', true), getOpt.getOptP0Int(t, 'maxRetries', 5), t._depth]
+        let rr = [1, false, 5, 1]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('覆寫之鍵一律以覆寫值為準, 原值讀取即拋錯者亦同; 覆寫為undefined者視為未給', function() {
+        let opt = withThrowing({ a: 1, headers: { x: 'y' } }, '_depth')
+        let r = getOpt.copyOpt(opt, { headers: undefined, _depth: 2 })
+        let rr = { a: 1, headers: undefined, _depth: 2 }
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('得新物件而不改動所給者; 鍵__proto__為自有屬性, 不改原型', function() {
+        let opt = JSON.parse('{"a":1,"__proto__":{"b":2}}')
+        let t = getOpt.copyOpt(opt, { _depth: 1 })
+        let r = [Object.keys(opt), Object.keys(t), Object.getPrototypeOf(t) === Object.prototype, t.b]
+        let rr = [['a', '__proto__'], ['a', '__proto__', '_depth'], true, undefined]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('不是一般物件或無法列舉其鍵者, 只含覆寫之鍵', function() {
+        let noKeys = new Proxy({ a: 1 }, {
+            ownKeys() {
+                throw new Error('keys')
+            },
+        })
+        let r = [undefined, null, 'ab', [1], new Map([['a', 1]]), noKeys].map((v) => getOpt.copyOpt(v, { _depth: 1 }))
+        let rr = Array(6).fill({ _depth: 1 })
+        assert.strict.deepEqual(r, rr)
+        assert.strict.deepEqual(getOpt.copyOpt({ a: 1 }), { a: 1 })
+    })
+
+    it('單一鍵之描述子讀取拋錯時其餘鍵照帶, 該鍵於下層視為未給', function() {
         let px = new Proxy({ a: 1, b: 2 }, {
             getOwnPropertyDescriptor(t, k) {
                 if (k === 'a') {
@@ -255,15 +290,20 @@ describe('轉傳用之opt複本', function() {
                 return Reflect.getOwnPropertyDescriptor(t, k)
             },
         })
-        let r = getOpt.copyOpt(px, { _depth: 1 })
-        let rr = { b: 2, _depth: 1 }
+        let t = getOpt.copyOpt(px, { _depth: 1 })
+        let r = [getOpt.getOptPInt(t, 'a', 9), getOpt.getOptPInt(t, 'b', 9), t._depth]
+        let rr = [9, 2, 1]
         assert.strict.deepEqual(r, rr)
+
+        //該鍵照帶而讀取時拋錯, 不是略去
+        assert.strict.deepEqual(Object.keys(t), ['a', 'b', '_depth'])
+        assert.throws(() => t.a)
     })
 
-    it('不可列舉之自有鍵照帶(讀取口徑同取值函數)', function() {
-        let opt = Object.defineProperty({}, 'useShowLog', { value: false, enumerable: false })
-        let r = getOpt.copyOpt(opt)
-        let rr = { useShowLog: false }
+    it('不可列舉之自有鍵與符號鍵不帶(同物件展開之可列舉範圍, 且只收字串鍵)', function() {
+        let opt = Object.defineProperty({ a: 1, [Symbol('k')]: 2 }, 'useShowLog', { value: false, enumerable: false })
+        let r = Reflect.ownKeys(getOpt.copyOpt(opt))
+        let rr = ['a']
         assert.strict.deepEqual(r, rr)
     })
 

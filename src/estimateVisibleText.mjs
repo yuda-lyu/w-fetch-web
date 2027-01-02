@@ -1,4 +1,5 @@
 import isstr from 'wsemi/src/isstr.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import dropNonText from './dropNonText.mjs'
 import htmlToText from './htmlToText.mjs'
 import { RAW_TEXT, nextTag, rawTextEnd } from './scanTags.mjs'
@@ -74,7 +75,7 @@ function estimateVisibleText(html) {
         return ''
     }
 
-    return htmlToText(dropNonText(_sliceBody(html))).replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim()
+    return strOneline(htmlToText(dropNonText(_sliceBody(html))).replace(/\p{Cf}/gu, ''))
 }
 
 

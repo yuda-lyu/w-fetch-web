@@ -63,6 +63,7 @@
 | 測試環境開關 | `test/tools/env.mjs` | `hasChrome` 例外，留在自己的檔（理由見該檔）。含 `WFETCHWEB_REAL_CHROME`、`WFETCHWEB_REAL_CHROME_HEADED`（R-TEST-BROWSER） |
 | 測試不得啟動安裝版瀏覽器之守門 | `test/tools/browserGuard.mjs` | 判定（`judgeLaunch`、`isShellLaunch`）與回報（使案例失敗）一處決定；`noBrowser` 匯入即生效 |
 | 瀏覽器之啟動（參數合併、守門、Playwright 版本） | 自有套件 `w-playwright`（`wpw.launchChromium`） | 本套件只決定 `cfg.launch`（各階之 headless／channel／args），唯一啟動點為 `src/runPlaywright.mjs` 之 `_runOnce`；不直接依賴 `playwright`／`playwright-core`（版本由 w-playwright 精確釘定）。Camofox 階之驅動不在此列，見 R-CAMOFOX-DRIVER |
+| 瀏覽器之關閉（時限、關不掉者結束其行程）（R-PW-CLOSE） | 自有套件 `w-playwright`（`wpw.getBrowserPid`、`wpw.closeBrowser`） | 啟動後隨即取主行程識別碼，於開頁之前；`finally` 內只呼叫 `wpw.closeBrowser`，不直接 `browser.close()`。關閉之成敗不改變抓取結果。測試見 `unit-playwrightWiring`；盤點見〈瀏覽器關閉點全集〉 |
 | 測試之真瀏覽器共用（每檔至多啟動一次）與引擎選擇 | `test/tools/sharedChrome.mjs` | 以 `wpw.setBrowserTypeForTest` 使同檔之全部嘗試共用一個瀏覽器行程；引擎預設 headless shell（`engineOf`），明示開啟才原樣啟動安裝版；備妥瀏覽器（`prepareBrowser`，缺 headless shell 時下載一次）與各檔之啟動以跨行程鎖（`test/_tmp/sharedChrome/launch.lock`）依序進行；被替身取代之部分寫於該檔 |
 | 測試中禁止未經共用之真啟動 | `test/tools/noBrowser.mjs` | 載入即安裝且永不還原之基底替身（一律拒絕；要求非 headless shell 者另使案例失敗）；`sharedChrome`／接線測試之替身疊其上，還原後回到它——擋住 auto 模式意外升級與逾時後殘存之重試 |
 | 測試之守門判讀（恰一串、居末、含守門與預設清單） | `test/tools/guardFacts.mjs` | 接線測試與各真 Chrome 檔之「至多一次」案共用 |

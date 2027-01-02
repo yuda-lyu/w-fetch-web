@@ -227,8 +227,12 @@ function getOptChecked(opt, key, def, check, desc, defDesc) {
 /**
  * 取得轉傳用之設定物件複本並覆寫指定鍵
  *
- * 取代直接展開{...opt}: 展開會執行取值器, 任一拋錯即使公開函數reject。讀取口徑同其餘取值函數：
- * 非一般物件視為未給(只含extra)；取全部自有屬性(含不可列舉者與符號鍵)，讀取拋錯之鍵只略過該鍵
+ * 取代直接展開{...opt}: 展開會執行取值器, 任一拋錯即使公開函數reject。以wsemi之rd.pick取得：
+ * 非一般物件視為未給(只含extra)；只取可列舉之自有字串鍵；讀取拋錯之鍵照帶為會拋錯之存取器，下層以本模組讀取者視為未給，其餘鍵不受影響
+ *
+ * 原本: 另帶符號鍵與不可列舉鍵，讀取拋錯之鍵略過
+ * 為何不足: 與其他自有套件之轉傳口徑不一；略過拋錯之鍵，下層即無從分辨「未給」與「給了而讀不到」
+ * 安裝方須配合: 要經轉址後仍傳到adapter或抓取函數之選項，以可列舉之字串鍵給；自行展開所收之opt者，不給讀取即拋錯之鍵
  *
  * @param {Object} opt 輸入設定物件
  * @param {Object} [extra={}] 輸入覆寫鍵值物件，預設{}
@@ -237,40 +241,37 @@ function getOptChecked(opt, key, def, check, desc, defDesc) {
  *
  * import { copyOpt } from './src/getOpt.mjs'
  *
- * console.log(copyOpt({ a: 1, get b() { throw new Error('x') } }, { _depth: 1 }))
- * // => { a: 1, _depth: 1 }
+ * console.log(copyOpt({ a: 1, timeoutMs: 3000 }, { _depth: 1 }))
+ * // => { a: 1, timeoutMs: 3000, _depth: 1 }
  *
  */
 function copyOpt(opt, extra = {}) {
 
-    let rd = _rd(opt)
-    let entries = []
-    if (rd.opt === 'object') {
+    //先去除要覆寫之鍵: 讀取拋錯者帶為沒有設定器之存取器, 留著即無法覆寫。不可改用展開, 展開會執行該存取器
+    let keys = _enumKeys(opt).filter((k) => !Object.hasOwn(extra, k))
+    return Object.assign(_rd(opt).pick(keys), extra)
+}
 
-        //列舉鍵亦可能拋錯(Proxy之ownKeys陷阱), 拋錯即視為無可帶入之鍵; 各鍵之讀取各自隔離
-        let keys = []
+
+//取可列舉之自有字串鍵, 無法列舉者回空陣列
+//
+//不用Object.keys與rd.rest: 兩者於任一鍵之屬性描述讀取拋錯時(Proxy)得不到任何鍵,
+//其餘有效之選項會一併失去而改用預設, 且沒有訊息。該鍵照列, 由讀取器帶為讀取拋錯之鍵
+function _enumKeys(opt) {
+    let isEnum = (k) => {
         try {
-            keys = Reflect.ownKeys(opt)
+            return Object.prototype.propertyIsEnumerable.call(opt, k)
         }
-        catch {}
-
-        for (let k of keys) {
-            if (typeof k === 'string') {
-                if (rd.status(k) !== 'unreadable') {
-                    entries.push([k, rd.read(k)])
-                }
-                continue
-            }
-            try {
-                entries.push([k, opt[k]])
-            }
-            catch {}
+        catch {
+            return true
         }
-
     }
-
-    //以Object.fromEntries建立, 鍵'__proto__'亦為自有屬性(同展開), 不改原型
-    return { ...Object.fromEntries(entries), ...extra }
+    try {
+        return Reflect.ownKeys(opt).filter((k) => typeof k === 'string' && isEnum(k))
+    }
+    catch {
+        return []
+    }
 }
 
 

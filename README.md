@@ -160,7 +160,7 @@ curl階取得位元組後依下列次序決定編碼，前者沒有宣告或名�
 1. 檔首之BOM
 2. 回應標頭`Content-Type`之`charset`
 3. XML宣告之`encoding`（只限以`<?xml`起首者，如訂閱源）
-4. `<meta charset>`或`<meta http-equiv="Content-Type">`（只限HTML）
+4. `<meta charset>`或`<meta http-equiv="Content-Type">`（只限HTML；沒有回應標頭`Content-Type`者，內容以`<?xml`、`<rss`、`<feed`起首即視為XML而不看，XHTML亦同，與瀏覽器相同）
 
 可用之名稱為Node.js之`TextDecoder`所支援者，含`big5`、`gbk`、`gb18030`、`shift_jis`、`euc-kr`等。標示為UTF-16而內容以單位元組之`<`起首者，不採用該標示。Node.js之`big5`不含香港增補字集（HKSCS），該類字元會成為造字區字元（U+E000至U+F8FF）；須正確取得者改用`fetchWebByPlaywrightHeadless`。
 
@@ -478,6 +478,15 @@ srv.close()
 ```
 
 ## Breaking changes
+
+### 晚於1.0.109
+
+| 項目 | 原本 | 現在 | 安裝方須配合 |
+|---|---|---|---|
+| 標題含`<`者（判識用之標題、內建彭博與格隆匯解析之`title`） | 只取到第一個`<`之前 | 取到`</title>`為止，其間之`<`與標籤字樣照留為文字，與瀏覽器相同；沒有結束標籤者不變 | 以標題比對新舊者，含`<`之標題會不同 |
+| 沒有回應標頭`Content-Type`，而內容以`<?xml`、`<rss`、`<feed`起首者之編碼 | 內文有`<meta charset>`字樣即以其解碼 | 不看`<meta>`：依BOM、XML宣告，皆無者為UTF-8（見〈Encoding〉） | 要以他種編碼提供者，於`Content-Type`或XML宣告標示 |
+| 提取轉址目標後再抓取，與內部改寫選項後轉交時，所帶之`opt` | 含符號鍵與不可列舉之鍵；讀取即拋錯之鍵略過 | 只帶可列舉之字串鍵；讀取即拋錯之鍵照帶，讀取時拋錯。本套件自己之選項不受影響（讀取拋錯者仍視為未給） | 要傳到adapter之`fetch`之自訂選項，以可列舉之字串鍵給；於`fetch`內自行展開所收之`opt`者，不給讀取即拋錯之鍵 |
+| 抓取結束時瀏覽器關不掉（`playwright`、`playwright-headed`） | 一直等待，不交回結果 | 10秒內關不掉者結束其行程，照常交回已取得之內容或原本之失敗 | 不需改動 |
 
 ### 晚於1.0.108
 
